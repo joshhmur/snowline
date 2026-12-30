@@ -28,13 +28,26 @@ h1{margin:0 0 6px;font-size:clamp(32px,7vw,72px);font-weight:800;letter-spacing:
 #paused{position:fixed;inset:0;background:#2a1c4a66;display:flex;gap:40px;align-items:center;justify-content:center}
 #paused button{font-size:26px;font-weight:800}
 #flash{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .7s;background:radial-gradient(circle,#ff30481f 35%,#e1143c70)}
+#touch{display:none;--b:min(64px,15vw);position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom,0px));padding:0 calc(12px + env(safe-area-inset-right,0px)) 0 calc(12px + env(safe-area-inset-left,0px));justify-content:space-between;align-items:flex-end;pointer-events:none}
+.touch #touch{display:flex}
+#touch button{pointer-events:auto;touch-action:none;width:var(--b);height:var(--b);padding:0;border-radius:16px;background:#2b255a55;border:2px solid #ffffff55;font-size:12px;font-weight:700}
+#touch button.on{background:#ffffff66}
+#steer{display:flex;gap:10px}#touch #steer button{height:calc(var(--b)*1.35);font-size:22px}
+#acts{display:grid;grid-template-columns:repeat(3,var(--b));gap:8px}
+#touch [data-k=Space]{grid-column:2/4;width:auto}
+body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.touch #left{left:calc(16px + env(safe-area-inset-left,0px));top:calc(20px + env(safe-area-inset-top,0px));bottom:auto}
+.touch #msg{top:30%}
+@media (max-height:500px){.touch #menu{padding:4vh 12px 3vh}}
 #err{position:fixed;top:40%;width:100%;text-align:center}
 </style></head><body>
 <div id="menu"><div><h1>SNOWLINE</h1><div style="letter-spacing:.12em">Carve the frozen peak</div></div>
 <div><button id="go">Press W to drop in</button><div id="keys">A D steer · W tuck · S brake · Space jump · R restart · P pause<br>In the air: A D spin · W S hold to flip · G F H grabs</div><button id="night" style="margin-top:12px;font-size:14px;font-weight:600;padding:8px 14px">Night time: off</button></div></div>
 <div id="game"><div id="left" class="hud"><div id="trick">CRUISE</div><b id="kmh">0</b><small>km/h</small></div>
 <div id="right" class="hud"><div id="dist">0 m</div><div id="scl">score<span id="sc">0</span></div><div id="bs"></div></div>
-<button id="pb" aria-label="Pause"><i></i><i></i></button></div>
+<button id="pb" aria-label="Pause"><i></i><i></i></button>
+<div id="touch"><div id="steer"><button data-k="KeyA" aria-label="steer left">◀</button><button data-k="KeyD" aria-label="steer right">▶</button></div>
+<div id="acts"><button data-k="KeyG">indy</button><button data-k="KeyF">method</button><button data-k="KeyH">nose</button><button data-k="KeyS">brake</button><button data-k="KeyW">tuck</button><button data-k="Space">jump</button></div></div></div>
 <div id="msg" class="hud"></div><div id="flash"></div>
 <div id="paused"><button id="res">Resume</button><button id="hm">Home</button></div>
 <div id="err"></div><script>onerror=m=>{document.getElementById('err').textContent='Something broke: '+m}</script>
@@ -663,7 +676,8 @@ function reset(){rag=null;st={x:0,z:START,y:H(0,START),vx:0,vz:-6,vy:0,h:0,air:f
 let ac,nz;function audio(){if(ac)return;ac=new AudioContext();const b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;nz=[['lowpass',500],['bandpass',2600]].map(([ty,f])=>{const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;s.loop=true;fl.type=ty;fl.frequency.value=f;g.gain.value=0;s.connect(fl).connect(g).connect(ac.destination);s.start();return g.gain});
  const tick=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate),td=tick.getChannelData(0);for(let n=0;n<70;n++){const at=Math.random()*(td.length-900)|0,a=.3+Math.random()*.7;for(let i=0;i<900;i++)td[at+i]+=(Math.random()*2-1)*a*Math.exp(-i/90)}
  for(const[buf,ty,f,q_]of[[b,'lowpass',1300,.5],[b,'bandpass',650,.8],[tick,'bandpass',1100,.7]]){const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=buf;s.loop=true;fl.type=ty;fl.frequency.value=f;fl.Q.value=q_;g.gain.value=0;s.connect(fl).connect(g).connect(ac.destination);s.start();nz.push(g.gain)}}
-onblur=()=>{for(const k in K)K[k]=0};
+const KB={},TC={},PD={},press=k=>K[k]=KB[k]||TC[k]||PD[k]?1:0;
+onblur=()=>{for(const o of[KB,TC,K])for(const k in o)o[k]=0;for(const b of document.querySelectorAll('#touch button'))b.classList.remove('on')};
 function size(){R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();sizePost()}
 const up=V(0,1,0),clock=new T.Clock();
 function step(dt){const o=st,lr=(K.ArrowRight||K.KeyD?1:0)-(K.ArrowLeft||K.KeyA?1:0),fw=K.ArrowUp||K.KeyW?1:0,bk=K.ArrowDown||K.KeyS?1:0;
@@ -699,10 +713,37 @@ function newWorld(){SEED.x=Math.random()*200;SEED.y=Math.random()*200;RS=Math.ra
 function start(){if(mode!=='menu')return;audio();mode='intro';intro=0;show()}
 function pause(){if(mode==='ride')mode='pause';else if(mode==='pause')mode='ride';show()}
 function home(){$('flash').style.opacity=0;$('msg').textContent='';mode='menu';newWorld();camY=null;show()}
-onkeydown=e=>{if(mode==='menu'&&!e.repeat&&(e.code==='KeyW'||e.code==='ArrowUp'||e.code==='Enter'))start();if(e.code==='Escape'||e.code==='KeyP')pause();K[e.code]=1;audio();if(e.code==='KeyR'){newWorld();if(mode!=='menu'){mode='ride';show()}}if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()};onkeyup=e=>K[e.code]=0;
+onkeydown=e=>{if(mode==='menu'&&!e.repeat&&(e.code==='KeyW'||e.code==='ArrowUp'||e.code==='Enter'))start();if(e.code==='Escape'||e.code==='KeyP')pause();KB[e.code]=1;press(e.code);audio();if(e.code==='KeyR'){newWorld();if(mode!=='menu'){mode='ride';show()}}if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()};onkeyup=e=>{KB[e.code]=0;press(e.code)};
 function setNight(on){fin.uniforms.night.value=on?1:0;$('night').textContent='Night time: '+(on?'on':'off');try{localStorage.setItem('snowNight',on?1:0)}catch(e){}}
 try{setNight(localStorage.getItem('snowNight')==='1')}catch(e){}
 $('night').onclick=e=>{e.target.blur();setNight(!fin.uniforms.night.value)};
+// ---------- touch: a finger can slide from one button to the next ----------
+const fingers=new Map(),tbs=[...document.querySelectorAll('#touch button')];
+function touchSync(){const held=new Set(fingers.values());for(const b of tbs){const k=b.dataset.k,on=held.has(b);TC[k]=on?1:0;press(k);b.classList.toggle('on',on)}}
+const under=e=>{const b=document.elementFromPoint(e.clientX,e.clientY);return tbs.includes(b)?b:null};
+for(const b of tbs){b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);fingers.set(e.pointerId,b);audio();touchSync()};
+ b.onpointermove=e=>{if(fingers.has(e.pointerId)){fingers.set(e.pointerId,under(e));touchSync()}};
+ b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>{if(fingers.delete(e.pointerId))touchSync()};b.oncontextmenu=e=>e.preventDefault()}
+let device='keys';
+function hints(d){if(d===device)return;device=d;document.body.classList.toggle('touch',d==='touch');
+ $('go').textContent=d==='touch'?'Tap to drop in':d==='pad'?'Press A to drop in':'Press W to drop in';
+ $('keys').innerHTML=d==='touch'?'◀ ▶ steer · tuck · brake · jump<br>In the air: ◀ ▶ spin · tuck or brake to flip · indy, method, nose grabs'
+  :d==='pad'?'Left stick steer · up or RT tuck · down or LT brake · A jump · Start pause · Back restart<br>In the air: stick spin and flip · X B Y grabs · Y on this screen for night'
+  :'A D steer · W tuck · S brake · Space jump · R restart · P pause<br>In the air: A D spin · W S hold to flip · G F H grabs'}
+if(matchMedia('(pointer:coarse)').matches)hints('touch');
+addEventListener('pointerdown',e=>{if(e.pointerType==='touch')hints('touch');if(ac&&ac.state==='suspended')ac.resume()},true);
+addEventListener('keydown',()=>hints('keys'));
+// ---------- controller: polled once a frame, standard button layout ----------
+let padWas=[];
+function pad(){const g=[...(navigator.getGamepads?navigator.getGamepads():[])].find(p=>p&&p.connected),
+ b=i=>!!(g&&g.buttons[i]&&(g.buttons[i].pressed||g.buttons[i].value>.3)),ax=i=>g&&g.axes[i]||0,
+ now={KeyA:ax(0)<-.35||b(14),KeyD:ax(0)>.35||b(15),KeyW:ax(1)<-.5||b(12)||b(7),KeyS:ax(1)>.5||b(13)||b(6),Space:b(0),KeyG:b(2),KeyF:b(1),KeyH:b(3)};
+ for(const k in now){PD[k]=now[k]?1:0;press(k)}
+ const down=g?g.buttons.map((_,i)=>b(i)):[],was=padWas,hit=i=>down[i]&&!was[i];padWas=down;
+ if(down.some(x=>x)||Math.abs(ax(0))>.5||Math.abs(ax(1))>.5)hints('pad');
+ if(mode==='menu'){if(hit(0)||hit(9))start();else if(hit(3))setNight(!fin.uniforms.night.value)}
+ else if(mode==='pause'){if(hit(0)||hit(9))pause();else if(hit(1))home()}
+ else{if(hit(9))pause();if(hit(8)){newWorld();mode='ride';show()}}}
 $('go').onclick=start;$('res').onclick=pause;$('hm').onclick=home;$('pb').onclick=e=>{e.target.blur();pause()};
 function fade(p,v){p.setTargetAtTime(v,ac.currentTime,.12)}
 // ---------- ragdoll: every joint is a loose point held together by bone lengths ----------
@@ -741,7 +782,7 @@ function thump(){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o
 const hud=(id,v)=>{const e=$(id);if(e.textContent!==v)e.textContent=v};
 const sm=x=>x*x*(3-2*x),Y=V(0,1,0),qf=new T.Quaternion();let gq;
 onresize=size;size();newWorld();show();
-function frame(){const dt=Math.min(clock.getDelta(),.1);if(mode==='pause'){if(nz)for(const n of nz)fade(n,0);render(0);return}const t=U.t.value+=dt;
+function frame(){pad();const dt=Math.min(clock.getDelta(),.1);if(mode==='pause'){if(nz)for(const n of nz)fade(n,0);render(0);return}const t=U.t.value+=dt;
  if(mode==='ride'){for(acc+=dt;acc>=1/120;acc-=1/120){prev.x=st.x;prev.y=st.y;prev.z=st.z;prev.h=st.h;prev.flip=st.flip;step(1/120)}
   $('flash').style.opacity=st.crash>0?.45:0}
  if(mode==='intro'&&(intro+=dt/2)>=1){mode='ride';st.vz=-5;acc=0}
