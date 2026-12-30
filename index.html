@@ -304,10 +304,23 @@ function snowMaterial(isPatch){const m=new T.MeshStandardMaterial({color:0xfffff
  };return m}
 function grid(wx,lz,sx,sz){return new T.PlaneGeometry(wx,lz,sx,sz).rotateX(-Math.PI/2)}
 const coarse=new T.Mesh(grid(144,240,288,480),snowMaterial(false)),fine=new T.Mesh(grid(14.4,26.4,360,660),snowMaterial(true));
-for(const m of[coarse,fine]){m.receiveShadow=true;m.frustumCulled=false;S.add(m)}
+// each sheet is cut into tiles that share its vertices, so tiles out of view can be skipped
+function tiles(src,nx,nz,tx,tz,key){const g=src.geometry,ix=g.index.array,p=g.attributes.position,list=[];
+ for(let b=0;b<tz;b++)for(let a=0;a<tx;a++){const x0=a*nx/tx,x1=(a+1)*nx/tx,z0=b*nz/tz,z1=(b+1)*nz/tz,I=[];
+  for(let j=z0;j<z1;j++)for(let k=(j*nx+x0)*6,end=(j*nx+x1)*6;k<end;k++)I.push(ix[k]);
+  const t=new T.BufferGeometry();for(const n in g.attributes)t.setAttribute(n,g.attributes[n]);t.setIndex(I);t.boundingSphere=new T.Sphere();
+  const m=new T.Mesh(t,src.material);m.receiveShadow=true;S.add(m);const c=x0+z0*(nx+1),d=x1+z1*(nx+1);
+  list.push({s:t.boundingSphere,key,x0:p.getX(c),x1:p.getX(d),z0:p.getZ(c),z1:p.getZ(d)})}
+ return list}
+const TILES=[...tiles(coarse,288,480,6,8,'c'),...tiles(fine,360,660,4,6,'f')];
+// generous bounds: a tile is only skipped when it cannot possibly be on screen
+function boundTiles(){for(const t of TILES){const o=offs[t.key],x0=t.x0+o.x,x1=t.x1+o.x,z0=t.z0+o.y,z1=t.z1+o.y;let lo=1e9,hi=-1e9;
+ for(let i=0;i<=8;i++){const h=level(z0+(z1-z0)*i/8);lo=Math.min(lo,h);hi=Math.max(hi,h)}
+ const w=Math.max(0,Math.max(Math.abs(x0),Math.abs(x1))-20);lo-=3;hi+=4+w*w*.028/(1+w/16);
+ t.s.center.set((x0+x1)/2,(lo+hi)/2,(z0+z1)/2);t.s.radius=Math.hypot(x1-x0,hi-lo,z1-z0)/2+1}}
 function terrain(px,pz){const c=coarse.material,f=fine.material;
  const cx=Math.round(px/.5)*.5*0,cz=Math.round((pz-95)/.5)*.5,fx=Math.round(px/.4)*.4,fz=Math.round((pz-7)/.4)*.4;
- offs.c.set(cx,cz);offs.f.set(fx,fz);W.patchRect.value.set(fx,fz,7.2,13.2)}
+ offs.c.set(cx,cz);offs.f.set(fx,fz);W.patchRect.value.set(fx,fz,7.2,13.2);boundTiles()}
 const offs={c:null,f:null};
 for(const[k,m]of[['c',coarse],['f',fine]]){const v=new T.Vector2();offs[k]=v;const prev=m.material.onBeforeCompile,key=k;m.material.onBeforeCompile=s=>{prev(s);s.uniforms.off={value:v}};m.material.customProgramCacheKey=()=>'snow'+key}
 // ---------- HDR sunset sky: light blue overhead, light pink toward the horizon ----------
@@ -327,7 +340,7 @@ const skyMat=sunAmt=>new T.ShaderMaterial({side:T.BackSide,depthWrite:false,fog:
   c+=vec3(1.,.72,.5)*pow(s,24.)*.2+vec3(1.,.85,.66)*pow(s,300.)*.8*amt+vec3(9.,7.4,5.6)*sst(.99955,.99975,s)*amt;
   c=mix(c,vec3(.66,.60,.80),sst(0.,-.25,h));
   gl_FragColor=vec4(c,1.);}`});
-const sky=new T.Mesh(new T.SphereGeometry(600,64,32),skyMat(1));sky.frustumCulled=false;S.add(sky);
+const sky=new T.Mesh(new T.SphereGeometry(600,64,32),skyMat(1));sky.frustumCulled=false;sky.renderOrder=2;S.add(sky);
 {const e=new T.Scene();e.add(new T.Mesh(new T.SphereGeometry(50,64,32),skyMat(.25)));S.environment=new T.PMREMGenerator(R).fromScene(e,0,.1,100).texture}
 S.fog=new T.FogExp2(new T.Color().setRGB(.80,.60,.74),.0056);
 S.add(new T.HemisphereLight(0xaac4ff,0xd9a4c0,.12));
@@ -384,19 +397,25 @@ pineMat.customProgramCacheKey=()=>'pine';pineMat.onBeforeCompile=s=>{Object.assi
  .replace('#include <aomap_fragment>',`float inner=clamp(length(vO.xz)/(1.4*max(.12,1.-vO.y/5.)),0.,1.);float ao=kind>2.5?mix(.55,1.,smoothstep(.1,.8,length(vO.xz))):mix(.38,1.,inner);
   reflectedLight.indirectDiffuse*=ao;reflectedLight.indirectSpecular*=ao;reflectedLight.directDiffuse*=mix(.75,1.,inner);
   if(kind>.5&&kind!=2.){vec3 view=normalize(cameraPosition-vW);totalEmissiveRadiance+=ao*(vec3(.045,.07,.16)+vec3(1.,.48,.52)*pow(max(dot(-view,sunDir),0.),3.)*.2);}`)};
-const PV=4,PER=112,NT=PV*PER,pines=[...Array(PV)].map((_,i)=>{const m=new T.InstancedMesh(pineGeo(i+1),pineMat,PER);m.castShadow=m.receiveShadow=true;m.frustumCulled=false;S.add(m);return m});
-const TR=[],D=new T.Object3D(),SPAN=280;
+const PV=4,PER=112,NT=PV*PER,BINS=8;
+// an object keeps its place in the repeating span, so grouping by it keeps each group close together
+function grouped(n,keyOf,make){const keys=[...Array(n)].map((_,i)=>keyOf(i)),count={},meshes={},at=[];for(const k of keys)count[k]=(count[k]||0)+1;
+ for(const k in count){const m=make(k,count[k]);m.castShadow=m.receiveShadow=true;m.renderOrder=-1;S.add(m);meshes[k]=m;count[k]=0}
+ keys.forEach((k,i)=>at[i]=[meshes[k],count[k]++]);
+ return(i,matrix)=>{const[m,j]=at[i];m.setMatrixAt(j,matrix);m.instanceMatrix.needsUpdate=true;m.boundingSphere=null}}
+const TR=[],D=new T.Object3D(),SPAN=280,pineGeos=[...Array(PV)].map((_,i)=>pineGeo(i+1));
+const setPine=grouped(NT,i=>i%PV+':'+Math.floor(hash(i*5.7)*BINS),(k,n)=>new T.InstancedMesh(pineGeos[parseInt(k)],pineMat,n));
 function place(i,z){const k=hash(i*13.7+z*.37),side=hash(i*3.1+z)<.5?-1:1,inner=k<.025&&-z>90;
  let x=side*(inner?5+hash(z+i)*6:11.5+Math.pow(hash(z*1.3+i),1.8)*42),s=.75+hash(i*9+z)*.8;
  const fl=flatF(z);if(fl>.02&&Math.abs(x)<30+28*fl)x=side*(30+28*fl+hash(i)*9);
  TR[i]={x,z,s};const y=H(x,z)-.06;D.position.set(x,y,z);D.rotation.set(0,hash(i*7.7+z)*6.28,0);D.scale.set(s,s*(.9+hash(i+z*2)*.35),s);D.updateMatrix();
- const m=pines[i%PV];m.setMatrixAt((i/PV)|0,D.matrix);m.instanceMatrix.needsUpdate=true;aoSet(i,x,z,2.4*s)}
+ setPine(i,D.matrix);aoSet(i,x,z,2.4*s)}
 const initTrees=()=>{for(let i=0;i<NT;i++)place(i,22-hash(i*5.7)*SPAN)};
 // ---------- snow-capped granite ----------
 const rg3=new T.IcosahedronGeometry(1,5),rp=rg3.attributes.position,p3=V();for(let i=0;i<rp.count;i++){p3.fromBufferAttribute(rp,i);p3.multiplyScalar(1+.3*Math.sin(p3.x*5+p3.y*3)*Math.sin(p3.z*4-p3.y*6)+.16*Math.sin(p3.x*13+p3.z*11+p3.y*9)+.05*Math.sin(p3.x*31+p3.y*23)*Math.sin(p3.z*29));rp.setXYZ(i,p3.x,p3.y*1.15,p3.z)}
 rg3.computeVertexNormals();{const n=rg3.attributes.normal,sum=new Map(),key=i=>[rp.getX(i),rp.getY(i),rp.getZ(i)].map(v=>v.toFixed(4)).join();for(let i=0;i<rp.count;i++){const k=key(i),s=sum.get(k)||V();sum.set(k,s.add(p3.fromBufferAttribute(n,i)))}for(let i=0;i<rp.count;i++){const s=sum.get(key(i)).clone().normalize();p3.fromBufferAttribute(n,i).lerp(s,.7).normalize();n.setXYZ(i,p3.x,p3.y,p3.z)}}
-const NR=70,rocks=new T.InstancedMesh(rg3,snowy(new T.MeshStandardMaterial({color:0x2c2a3d,roughness:.9,flatShading:false}),'rock'),NR),RK=[],RP=[];rocks.castShadow=rocks.receiveShadow=true;rocks.frustumCulled=false;S.add(rocks);
-function rock(i,z){const sd=i%2?1:-1,big=i%5===0,fl=flatF(z),x=sd*((big?36:22)+30*fl+hash(i+z)*18),inRun=!big&&i%3===1&&fl<.02&&-z>90,rx=inRun?sd*(2.5+hash(i*5+z)*15):x,k=big?3+hash(i*3+z)*4:inRun?.65+hash(i*7+z)*.6:.5+hash(i*7+z)*1.3;RK[i]=z;RP[i]={x:rx,z,k,top:H(rx,z)+k*.7};D.rotation.set(hash(i+z*2)*.5,hash(z-i)*6,0);D.position.set(rx,H(rx,z)-k*.25,z);D.scale.setScalar(k);D.updateMatrix();rocks.setMatrixAt(i,D.matrix);rocks.instanceMatrix.needsUpdate=true;D.rotation.set(0,0,0);aoSet(NT+i,rx,z,k*1.8)}
+const NR=70,rockMat=snowy(new T.MeshStandardMaterial({color:0x2c2a3d,roughness:.9,flatShading:false}),'rock'),RK=[],RP=[],setRock=grouped(NR,i=>Math.floor(hash(i*8.3)*BINS),(k,n)=>new T.InstancedMesh(rg3,rockMat,n));
+function rock(i,z){const sd=i%2?1:-1,big=i%5===0,fl=flatF(z),x=sd*((big?36:22)+30*fl+hash(i+z)*18),inRun=!big&&i%3===1&&fl<.02&&-z>90,rx=inRun?sd*(2.5+hash(i*5+z)*15):x,k=big?3+hash(i*3+z)*4:inRun?.65+hash(i*7+z)*.6:.5+hash(i*7+z)*1.3;RK[i]=z;RP[i]={x:rx,z,k,top:H(rx,z)+k*.7};D.rotation.set(hash(i+z*2)*.5,hash(z-i)*6,0);D.position.set(rx,H(rx,z)-k*.25,z);D.scale.setScalar(k);D.updateMatrix();setRock(i,D.matrix);D.rotation.set(0,0,0);aoSet(NT+i,rx,z,k*1.8)}
 const initRocks=()=>{for(let i=0;i<NR;i++)rock(i,15-hash(i*8.3)*SPAN)};
 
 // ---------- distant range ----------
@@ -411,7 +430,7 @@ const peaks=new T.Mesh(mg,new T.ShaderMaterial({uniforms:{uN:{value:noiseTex},sd
   float l=max(dot(m,sd),0.);vec3 col=alb*(vec3(.52,.54,.80)+vec3(1.25,.66,.55)*l);
   float haze=clamp((length(q)-140.)/520.+(-10.-p.y)/130.,0.,.86);
   vec3 hz=mix(vec3(.70,.58,.80),vec3(.98,.68,.64),pow(max(dot(normalize(p),sd),0.),3.));
-  gl_FragColor=vec4(mix(col,hz,haze),1.);}`}));peaks.frustumCulled=false;S.add(peaks);
+  gl_FragColor=vec4(mix(col,hz,haze),1.);}`}));peaks.frustumCulled=false;peaks.renderOrder=1;S.add(peaks);
 
 // ---------- frozen lake with planar reflection ----------
 const rt=new T.WebGLRenderTarget(2048,1024,{type:T.HalfFloatType,samples:4}),mir=new T.PerspectiveCamera(),ln=V(0,1,0),clip=new T.Plane(V(0,1,0),1e5);R.clippingPlanes=[clip];W.refl.value=rt.texture;
@@ -442,7 +461,8 @@ lakeMat.customProgramCacheKey=()=>'lake';lakeMat.onBeforeCompile=s=>{Object.assi
   totalEmissiveRadiance+=rc*fr*(1.-gF*.88)*mix(1.,gAO,.35);
   totalEmissiveRadiance+=vec3(1.,.9,.85)*glint(p,gN,view,.06)*8.*gF*(1.-smoothstep(8.,30.,distance(cameraPosition,vW)));`)};
 const lake=new T.Mesh(new T.CircleGeometry(38,128).rotateX(-Math.PI/2),lakeMat);lake.scale.x=1.36;lake.receiveShadow=true;lake.frustumCulled=false;S.add(lake);
-function reflect(z){const c=lakeZ(z+34),p0=V(0,level(c),c);lake.position.copy(p0);lake.visible=Math.abs(z-c)<230;if(!lake.visible)return;
+const view=new T.Frustum(),viewM=new T.Matrix4(),lakeS=new T.Sphere(V(),54);
+function reflect(z){const c=lakeZ(z+34),p0=V(0,level(c),c);lake.position.copy(p0);view.setFromProjectionMatrix(viewM.multiplyMatrices(C.projectionMatrix,C.matrixWorldInverse));lakeS.center.copy(p0);lake.visible=Math.abs(z-c)<230&&view.intersectsSphere(lakeS);if(!lake.visible)return;
  p0.y+=.002;const flip=d=>d.addScaledVector(ln,-2*d.dot(ln)),pos=flip(C.position.clone().sub(p0)).add(p0);mir.position.copy(pos);mir.up.copy(flip(V(0,1,0).applyQuaternion(C.quaternion)));mir.lookAt(flip(C.getWorldDirection(V())).add(pos));mir.updateMatrixWorld();mir.projectionMatrix.copy(C.projectionMatrix);
  W.tm.value.set(.5,0,0,.5,0,.5,0,.5,0,0,.5,.5,0,0,0,1).multiply(mir.projectionMatrix).multiply(mir.matrixWorldInverse);
  clip.setFromNormalAndCoplanarPoint(ln,p0);lake.visible=false;R.setRenderTarget(rt);R.render(S,mir);R.setRenderTarget(null);lake.visible=true;clip.set(V(0,1,0),1e5)}
@@ -625,7 +645,7 @@ const G=new T.Group();S.add(G);G.add(rider,board);
 let st,cur,camP=V(),msgT=0,score=0,prev={},edgeSign=0,fresh=2;const K={},$=id=>document.getElementById(id);
 function say(m){$('msg').textContent=m;msgT=2}
 const START=-42;
-function reset(){rag=null;initRails();st={x:0,z:START,y:H(0,START),vx:0,vz:-6,vy:0,h:0,air:false,spin:0,flip:0,grab:0,crash:0,land:0,charge:0,steer:0,safe:0,airT:0,lockA:false,lockW:false,lockS:false,rollDir:0};prev={...st};cur=[...P.Ride];score=0;edgeSign=0;fresh=2;camP.set(5,st.y+3,START+6);clearTrack();mist.clear();chunks.clear();sift.clear()}
+function reset(){rag=null;st={x:0,z:START,y:H(0,START),vx:0,vz:-6,vy:0,h:0,air:false,spin:0,flip:0,grab:0,crash:0,land:0,charge:0,steer:0,safe:0,airT:0,lockA:false,lockW:false,lockS:false,rollDir:0};prev={...st};cur=[...P.Ride];score=0;edgeSign=0;fresh=2;camP.set(5,st.y+3,START+6);clearTrack();mist.clear();chunks.clear();sift.clear()}
 let ac,nz;function audio(){if(ac)return;ac=new AudioContext();const b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;nz=[['lowpass',500],['bandpass',2600]].map(([ty,f])=>{const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;s.loop=true;fl.type=ty;fl.frequency.value=f;g.gain.value=0;s.connect(fl).connect(g).connect(ac.destination);s.start();return g.gain});
  const tick=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate),td=tick.getChannelData(0);for(let n=0;n<70;n++){const at=Math.random()*(td.length-900)|0,a=.3+Math.random()*.7;for(let i=0;i<900;i++)td[at+i]+=(Math.random()*2-1)*a*Math.exp(-i/90)}
  for(const[buf,ty,f,q_]of[[b,'lowpass',1300,.5],[b,'bandpass',650,.8],[tick,'bandpass',1100,.7]]){const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=buf;s.loop=true;fl.type=ty;fl.frequency.value=f;fl.Q.value=q_;g.gain.value=0;s.connect(fl).connect(g).connect(ac.destination);s.start();nz.push(g.gain)}}
@@ -636,12 +656,7 @@ function step(dt){const o=st,lr=(K.ArrowRight||K.KeyD?1:0)-(K.ArrowLeft||K.KeyA?
 o.steer+=((o.crash?0:lr)-o.steer)*(1-Math.exp(-dt*6));let v=Math.hypot(o.vx,o.vz);
 const hx=(H(o.x+.35,o.z)-H(o.x-.35,o.z))/.7,hz=(H(o.x,o.z+.35)-H(o.x,o.z-.35))/.7;
 if(o.crash){if(!rag)ragStart(o);ragStep(dt);o.x=rag.P[0].x;o.z=rag.P[0].z;o.y=H(o.x,o.z);o.vx=o.vz=o.vy=0;o.air=false;o.flip=o.fv=0;o.safe=Math.max(o.safe,1.5);o.crash-=dt;
- if(o.crash<=0){if(o.redo){for(const b of beasts)b.z=b.z0;home();acc=0;return}rag=null;o.crash=0;o.h=0;o.vz=-5;o.vx=0;fresh=2}return}
-for(const r of RAILS)if(o.z<r.z-RLEN-25&&o.rail!==r)buildRail(r,r.z-285);
-if(o.rail){const r=o.rail,lr=(K.ArrowRight||K.KeyD?1:0)-(K.ArrowLeft||K.KeyA?1:0),e=1-Math.exp(-dt*12);
- o.vz=-cl(-o.vz,7,28);o.vx=0;o.z+=o.vz*dt;o.x+=(r.x-o.x)*e;o.y+=(railY(r,o.z)-o.y)*e;o.h+=(lr*1.5708-o.h)*e;if(lr)o.slid=true;o.railD-=o.vz*dt;o.safe=Math.max(0,o.safe-dt);
- if(K.Space)o.railC=true;else if(o.railC)leaveRail(o,4.8,lr);
- if(o.rail&&o.z<r.z-RLEN)leaveRail(o,1.5,lr);return}
+ if(o.crash<=0){for(const b of beasts)b.z=b.z0;home();acc=0}return}
 if(!o.air){o.vx-=9.8*hx*dt/(1+hx*hx);o.vz-=9.8*hz*dt/(1+hz*hz);if(!o.crash){o.h+=o.steer*dt*(1.9-Math.min(v,25)*.025);
 const fl=flatF(o.z),wide=18+30*fl;let dX=Math.sin(o.h),dZ=-Math.cos(o.h),f=o.vx*dX+o.vz*dZ,sx=o.vx-f*dX,sz=o.vz-f*dZ,s=Math.hypot(sx,sz),slick=ice(o.x,o.z),keep=Math.exp(-dt*(slick?.9:Math.abs(o.x)>wide?3:6)),lost=s*(1-keep);
 f=(Math.sign(f)||1)*Math.sqrt(f*f+lost*lost*.6+2*lost*s*.25);f*=Math.exp(-dt*((slick?.001:Math.abs(o.x)>wide?.22:.015)+bk*1.2));f/=1+Math.abs(f)*(slick?.0012:fw?.0017:.0045)*dt;
@@ -657,11 +672,9 @@ const gk=K.KeyG?'indy':K.KeyF?'method':K.KeyH?'nose':'';if(gk){o.grab+=dt;o.gn[g
 o.x+=o.vx*dt;o.z+=o.vz*dt;const gy=H(o.x,o.z);
 if(!o.air){const vy=(gy-o.y)/dt,pop=!K.Space&&o.charge>0;if(!o.crash&&(pop||o.y+(o.vy-9.8*dt)*dt>gy+.03)){o.air=true;o.vy=(pop?o.vy+4.6+2.4*o.charge:o.vy);o.lockA=!pop&&!!lr;o.lockW=!!fw;o.lockS=!!bk;o.rollDir=0;o.airT=0;o.y+=o.vy*dt;o.charge=0;o.spin=o.flip=o.grab=o.fv=o.nm=0;o.gn={}}else{o.y=gy;o.vy=vy}}
 else{o.y+=o.vy*dt;if(o.y<=gy){o.y=gy;o.air=false;o.land=.35;const va=Math.atan2(o.vx,-o.vz),off=Math.abs(Math.atan(Math.tan(o.h-va))),fl=Math.abs(Math.atan2(Math.sin(o.flip),Math.cos(o.flip)));
-powder(o,150,4.5,0,0);thump();if((off>1.12||fl>.9)&&!o.safe){o.crash=2.8;o.redo=true;o.safe=2.6;say('Wipeout!')}else{const sp=Math.round(Math.abs(o.spin)/Math.PI)*180,fp=Math.round(Math.abs(o.flip)/6.283),gs=Object.keys(o.gn||{}).filter(k=>o.gn[k]>.1),combo=[sp,fp,gs.length].filter(Boolean).length,n=sp+fp*500+Math.round(o.grab*500)+Math.max(0,gs.length-1)*200;const trick=n>60?Math.round(n*(off<.25?1.5:1)*(combo>1?combo*.75:1)*(1+.5*(o.nm||0))):0,hang=o.airT>.3?Math.round(o.airT*10)*10:0;if(trick+hang){score+=trick+hang;say((trick?[sp?sp+' spin':'',fp?fp+'× flip':'',gs.length?gs.join(' + ')+' grab':'',combo>1?'combo':'',o.nm?'near miss ×'+o.nm:'',off<.25?'clean':''].filter(Boolean).join(', '):'jump')+'  +'+(trick+hang))}}o.h+=Math.atan(Math.tan(va-o.h));o.flip=Math.atan2(Math.sin(o.flip),Math.cos(o.flip));prev.flip=o.flip;o.vy=(H(o.x+o.vx*.02,o.z+o.vz*.02)-gy)/.02}}
-if(o.air&&!o.crash&&o.vy<1&&Math.abs(Math.atan2(Math.sin(o.flip),Math.cos(o.flip)))<.9)for(const r of RAILS){const above=o.y-railY(r,o.z);
- if(o.z<r.z&&o.z>r.z-RLEN+1&&Math.abs(o.x-r.x)<.8&&above<.2&&above>-.45){const n=Math.round(Math.abs(o.spin)/Math.PI)*180+Math.round(Math.abs(o.flip)/6.283)*500;score+=n;o.rail=r;o.air=false;o.vy=0;o.flip=o.fv=0;o.railD=0;o.railC=false;o.slid=false;o.charge=0;say(n?'Onto the rail  +'+n:'Grind!');break}}
-for(const t of TR)if(!o.crash&&!o.safe&&Math.abs(t.x-o.x)<.28*t.s&&Math.abs(t.z-o.z)<.28*t.s&&o.y-H(t.x,t.z)<1.5){o.crash=2.2;o.safe=2.6;o.vx=(o.x<t.x?-3:3);o.vz=-1;say('Tree! Getting back up')}
-for(const q of RP)if(!o.crash&&!o.safe&&Math.hypot(q.x-o.x,q.z-o.z)<q.k*.95+.15&&o.y<q.top){o.crash=2.2;o.safe=2.6;o.vx=(o.x<q.x?-4:4);o.vz=-1;o.vy=Math.min(o.vy,0);powder(o,120,4,0,0);thump();say('Rock! Getting back up')}
+powder(o,150,4.5,0,0);thump();if((off>1.12||fl>.9)&&!o.safe){o.crash=2.8;o.safe=2.6;say('Wipeout!')}else{const sp=Math.round(Math.abs(o.spin)/Math.PI)*180,fp=Math.round(Math.abs(o.flip)/6.283),gs=Object.keys(o.gn||{}).filter(k=>o.gn[k]>.1),combo=[sp,fp,gs.length].filter(Boolean).length,n=sp+fp*500+Math.round(o.grab*500)+Math.max(0,gs.length-1)*200;const trick=n>60?Math.round(n*(off<.25?1.5:1)*(combo>1?combo*.75:1)*(1+.5*(o.nm||0))):0,hang=o.airT>.3?Math.round(o.airT*10)*10:0;if(trick+hang){score+=trick+hang;say((trick?[sp?sp+' spin':'',fp?fp+'× flip':'',gs.length?gs.join(' + ')+' grab':'',combo>1?'combo':'',o.nm?'near miss ×'+o.nm:'',off<.25?'clean':''].filter(Boolean).join(', '):'jump')+'  +'+(trick+hang))}}o.h+=Math.atan(Math.tan(va-o.h));o.flip=Math.atan2(Math.sin(o.flip),Math.cos(o.flip));prev.flip=o.flip;o.vy=(H(o.x+o.vx*.02,o.z+o.vz*.02)-gy)/.02}}
+for(const t of TR)if(!o.crash&&!o.safe&&Math.abs(t.x-o.x)<.28*t.s&&Math.abs(t.z-o.z)<.28*t.s&&o.y-H(t.x,t.z)<1.5){o.crash=2.2;o.safe=2.6;o.vx=(o.x<t.x?-3:3);o.vz=-1;say('Wipeout!')}
+for(const q of RP)if(!o.crash&&!o.safe&&Math.hypot(q.x-o.x,q.z-o.z)<q.k*.95+.15&&o.y<q.top){o.crash=2.2;o.safe=2.6;o.vx=(o.x<q.x?-4:4);o.vz=-1;o.vy=Math.min(o.vy,0);powder(o,120,4,0,0);thump();say('Wipeout!')}
 {const pz=o.z-o.vz*dt,passed=q=>o.z<=q.z&&pz>q.z,miss=()=>{if(o.air)o.nm=(o.nm||0)+1;score+=150;say('Near miss!  +150')};
 if(!o.crash&&!o.safe&&Math.hypot(o.vx,o.vz)>8){for(const t of TR)if(passed(t)){const d=Math.abs(t.x-o.x)-.28*t.s;if(d>0&&d<1.1&&o.y-H(t.x,t.z)<3)miss()}
 for(const q of RP)if(passed(q)){const d=Math.abs(q.x-o.x)-q.k*.95-.15;if(d<1.1&&(d>0?o.y<q.top+1.5:o.y>=q.top&&o.y<q.top+1.5))miss()}}}
@@ -709,16 +722,8 @@ function ragPose(al){const{P0,Q0}=rag,P=rag.P.map((p,i)=>rag.prevP[i].clone().le
  bones[0].position.copy(P[0]);D[0]=frameQ(P,0,2,11,14).multiply(rag.f0.clone().invert());D[2]=frameQ(P,2,3,5,8).multiply(rag.c0.clone().invert());D[1]=D[0].clone().slerp(D[2],.5);
  B.forEach((b,i)=>{if(!D[i]){const pd=D[b[1]],c=KID(i),from=P0[c].clone().sub(P0[i]).normalize().applyQuaternion(pd),to=P[c].clone().sub(P[i]).normalize();D[i]=q().setFromUnitVectors(from,to).multiply(pd)}setW(i,D[i].clone().multiply(Q0[i]))});
  board.position.copy(rag.bp0).lerp(rag.bp,al);board.quaternion.copy(rag.bq0).slerp(rag.bq,al);G.updateMatrixWorld(true)}
-// ---------- grind rails: they follow the slope and move ahead again once passed ----------
-const RLEN=16,RH=.55,railM=new T.MeshStandardMaterial({color:0xff6a2b,roughness:.35,metalness:.5}),postM=new T.MeshStandardMaterial({color:0x221d33,roughness:.7});
-const railY=(r,z)=>{const u=cl((r.z-z)/RLEN*16,0,16),i=Math.min(u|0,15);return r.h[i]+(r.h[i+1]-r.h[i])*(u-i)};
-const RAILS=[[-4,-78],[5,-170],[-2,-265]].map(([x,z0])=>({x,z0,g:new T.Group()}));
-function buildRail(r,z){r.z=z;r.h=[...Array(17)].map((_,i)=>H(r.x,z-i)+RH);r.g.traverse(o=>o.geometry&&o.geometry.dispose());r.g.clear();
- put(r.g,new T.TubeGeometry(new T.CatmullRomCurve3(r.h.map((y,i)=>V(r.x,y-.06,z-i))),64,.075,10),railM);
- for(let i=1;i<16;i+=3.5){const y=railY(r,z-i),g=H(r.x,z-i)-.2;put(r.g,new T.CylinderGeometry(.05,.05,y-g,8),postM,r.x,(y+g)/2-.06,z-i)}S.add(r.g)}
-const initRails=()=>{for(const r of RAILS)buildRail(r,r.z0)};
-function leaveRail(o,vy,lr){const r=o.rail,pts=Math.round((o.railD||0)*(o.slid?20:10));o.rail=null;o.air=true;o.vy=vy;o.h=0;o.airT=0;o.spin=o.flip=o.fv=o.grab=o.nm=0;o.gn={};o.lockA=!!lr;o.lockW=!!(K.KeyW||K.ArrowUp);o.lockS=!!(K.KeyS||K.ArrowDown);if(pts){score+=pts;say((o.slid?'Boardslide':'50-50 grind')+'  +'+pts)}}
 function thump(){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.setValueAtTime(90,ac.currentTime);o.frequency.exponentialRampToValueAtTime(35,ac.currentTime+.25);g.gain.setValueAtTime(.001,ac.currentTime);g.gain.linearRampToValueAtTime(.3,ac.currentTime+.025);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.3);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.3)}
+const hud=(id,v)=>{const e=$(id);if(e.textContent!==v)e.textContent=v};
 const sm=x=>x*x*(3-2*x),Y=V(0,1,0),qf=new T.Quaternion();let gq;
 initTrees();initRocks();onresize=size;size();reset();show();
 function frame(){const dt=Math.min(clock.getDelta(),.1);if(mode==='pause'){if(nz)for(const n of nz)fade(n,0);render(0);return}const t=U.t.value+=dt;
@@ -732,7 +737,7 @@ function frame(){const dt=Math.min(clock.getDelta(),.1);if(mode==='pause'){if(nz
  const k=1-Math.exp(-dt*9);cur=cur.map((x,i)=>x+(P[name][i]-x)*k);const a=[...cur];a[1]+=Math.sin(t*(riding?11:1.8))*.006;a[15]=riding&&!o.air&&!o.crash?o.steer*.55*Math.min(1,v/9):0;
  if(rag)ragPose(cl(acc*120,0,1));else{G.position.set(0,0,0);G.quaternion.identity();G.updateMatrixWorld(true);apply(a);
  const flat=1;if(flat<1){board.position.lerp(V(.54,.79,.04),1-flat);board.position.y+=Math.sin(flat*Math.PI)*.3;board.quaternion.slerp(qf.setFromEuler(new T.Euler(Math.PI/2,0,Math.PI/2,'ZYX')).premultiply(new T.Quaternion().setFromAxisAngle(Y,Math.PI)),1-flat)}
- const n=o.air||o.rail?up:V(H(o.x-.45,o.z)-H(o.x+.45,o.z),.9,H(o.x,o.z-.45)-H(o.x,o.z+.45)).normalize();
+ const n=o.air?up:V(H(o.x-.45,o.z)-H(o.x+.45,o.z),.9,H(o.x,o.z-.45)-H(o.x,o.z+.45)).normalize();
  const Q=new T.Quaternion().setFromUnitVectors(up,n).multiply(qf.setFromAxisAngle(Y,Math.PI/2*(2-flat)-o.h));gq=(!gq||fresh?Q.clone():gq).slerp(Q,1-Math.exp(-dt*(o.air?4:14)));
  const F=gq.clone().multiply(qf.setFromAxisAngle(V(0,0,1),o.flip)),piv=V(0,.9,0);G.quaternion.copy(F);G.position.set(o.x,o.y-.015,o.z).add(piv.clone().applyQuaternion(gq)).sub(piv.applyQuaternion(F));}
  G.updateMatrixWorld(true);W.player.value.set(o.x,o.y,o.z);
@@ -748,7 +753,7 @@ function frame(){const dt=Math.min(clock.getDelta(),.1);if(mode==='pause'){if(nz
   b.o.position.set(x,H(x,z)+(b.fox?Math.abs(Math.sin(u.uPh.value*.5))*.12*w:0),z);b.o.rotation.y=Math.atan2(2.2*Math.cos(b.th),-1.3*Math.sin(b.th))}
  birds.forEach((b,i)=>{b.position.set(o.x+Math.sin(t*.15+i)*25,o.y+14+i%3*2,o.z-55+Math.cos(t*.15+i)*14);b.rotation.y=t*.15+i;b.children.forEach(w=>w.rotation.z=w.userData.k*Math.sin(t*5+i)*.5)});
  // track and powder
- const down=riding&&!o.rail&&!o.air&&!o.crash&&v>.5,onIce=ice(o.x,o.z);scrollTrack(o.z);writeTrack(o.x,o.z,o.steer,onIce?.12:1,down);
+ const down=riding&&!o.air&&!o.crash&&v>.5,onIce=ice(o.x,o.z);scrollTrack(o.z);writeTrack(o.x,o.z,o.steer,onIce?.12:1,down);
  if(down){const c=Math.abs(o.steer),sg=c>.3?Math.sign(o.steer):0,sx=Math.cos(o.h),sz=Math.sin(o.h),out=-(sg||Math.sign(o.steer)||0),g=onIce?.12:1;
   if(sg&&sg!==edgeSign&&v>5){powder(o,Math.round(520*g),2.6+v*.14,sx*-sg,sz*-sg);edgeSign=sg}
   const brake=K.KeyS||K.ArrowDown,rate=(c*c*v*85+(brake?v*30:0))*dt*g;powder(o,Math.floor(rate+Math.random()),1+c*3+v*.05,sx*out*c,sz*out*c);
@@ -770,13 +775,13 @@ function frame(){const dt=Math.min(clock.getDelta(),.1);if(mode==='pause'){if(nz
  // shadow frustum follows ahead of the rider, snapped to its own texels so edges stay still
  {const c=V(o.x,o.y-4,o.z-22),rt_=V().crossVectors(up,SUN).normalize(),u2=V().crossVectors(SUN,rt_),tx=84/4096,a_=c.dot(rt_),b_=c.dot(u2);c.addScaledVector(rt_,Math.round(a_/tx)*tx-a_).addScaledVector(u2,Math.round(b_/tx)*tx-b_);
   sun.position.copy(c).addScaledVector(SUN,110);sun.target.position.copy(c);sun.target.updateMatrixWorld()}
- if(nz){const on=riding&&!o.rail&&!o.air&&!o.crash,icy=on&&ice(o.x,o.z),sp_=Math.min(v/16,1),edge=Math.abs(o.steer);
+ if(nz){const on=riding&&!o.air&&!o.crash,icy=on&&ice(o.x,o.z),sp_=Math.min(v/16,1),edge=Math.abs(o.steer);
   fade(nz[0],.04+(riding?U.w.value*(icy?.07:.25):0));fade(nz[1],on&&!icy?edge*v*.007+v*.001:0);
-  fade(nz[2],icy?sp_*(.04+edge*.035):0);fade(nz[3],riding&&o.rail?.07:icy?sp_*(.03+edge*.08):0);fade(nz[4],icy?sp_*.09:0)}
+  fade(nz[2],icy?sp_*(.04+edge*.035):0);fade(nz[3],icy?sp_*(.03+edge*.08):0);fade(nz[4],icy?sp_*.09:0)}
  if((msgT-=dt)<0)$('msg').textContent='';const dist=Math.max(0,Math.round(-o.z+START));
  if(dist>best||score>bestSc){best=Math.max(best,dist);bestSc=Math.max(bestSc,score);if((crk+=dt)>1){crk=0;try{localStorage.setItem('snowBest',best);localStorage.setItem('snowBestScore',bestSc)}catch(e){}}}
- $('kmh').textContent=Math.round(mph);$('dist').textContent=dist.toLocaleString()+' m';$('sc').textContent=score.toLocaleString();$('bs').textContent='best '+best.toLocaleString()+' m · '+bestSc.toLocaleString();
- $('trick').textContent=o.crash?'BAIL':o.rail?'GRIND':o.air?(K.KeyG?'INDY':K.KeyF?'METHOD':K.KeyH?'NOSE GRAB':'AIR'):(K.KeyS||K.ArrowDown)?'BRAKE':K.Space?'OLLIE':(K.ArrowUp||K.KeyW)?'TUCK':Math.abs(o.steer)>.25?(o.steer>0?'TOE CARVE':'HEEL CARVE'):onIce?'ICE':'CRUISE';
+ hud('kmh',String(Math.round(mph)));hud('dist',String(dist.toLocaleString()+' m'));hud('sc',String(score.toLocaleString()));hud('bs',String('best '+best.toLocaleString()+' m · '+bestSc.toLocaleString()));
+ hud('trick',String(o.crash?'BAIL':o.air?(K.KeyG?'INDY':K.KeyF?'METHOD':K.KeyH?'NOSE GRAB':'AIR'):(K.KeyS||K.ArrowDown)?'BRAKE':K.Space?'OLLIE':(K.ArrowUp||K.KeyW)?'TUCK':Math.abs(o.steer)>.25?(o.steer>0?'TOE CARVE':'HEEL CARVE'):onIce?'ICE':'CRUISE'));
  aoRender(o.z);R.shadowMap.needsUpdate=true;reflect(o.z);
  render(riding?cl((1/60)/Math.max(dt,1/144),.3,1.3)*(.15+Math.min(v/28,1)*.55):0);if(fresh)fresh--}
 R.setAnimationLoop(frame);
