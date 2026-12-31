@@ -1,4 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8"><title>snowline</title>
+<link rel="icon" type="image/png" href="snowline.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
 <meta name="claude:search" content="Snowline is an original 3D snowboarding game in a wintry alpine world. Press W to drop in, carve past snow-loaded pines, glide across frozen lakes, spin and grab off kickers, and chase your best distance.">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -43,7 +44,7 @@ body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webki
 #err{position:fixed;top:40%;width:100%;text-align:center}
 </style></head><body>
 <div id="menu"><div><h1>SNOWLINE</h1><div style="letter-spacing:.12em">Carve the frozen peak</div></div>
-<div><button id="go">Press W to drop in</button><div id="keys">A D steer · W tuck · S brake · Space jump · R restart · P pause<br>In the air: A D spin · W S hold to flip · G F H grabs</div><button id="night" style="margin-top:12px;font-size:14px;font-weight:600;padding:8px 14px">Night time: off</button></div></div>
+<div><button id="go">Press W to drop in</button><div id="keys">A D steer · W tuck · S brake · Space jump · R restart · P pause · M music<br>In the air: A D spin · W S hold to flip · G F H grabs</div><button id="night" style="margin-top:12px;font-size:14px;font-weight:600;padding:8px 14px">Night time: off</button><button id="mus" style="margin-top:12px;font-size:14px;font-weight:600;padding:8px 14px">Music: on</button></div></div>
 <div id="game"><div id="left" class="hud"><div id="trick">CRUISE</div><b id="kmh">0</b><small>km/h</small></div>
 <div id="right" class="hud"><div id="dist">0 m</div><div id="scl">score<span id="sc">0</span></div><div id="bs"></div></div>
 <button id="pb" aria-label="Pause"><i></i><i></i></button>
@@ -185,12 +186,15 @@ const flatF=z=>{const m=cyc(z);return ss(285,332,m)*(1-ss(408,420,m))};
 const lakeZ=z=>-(LAKE_M+Math.max(0,Math.round((-z-LAKE_M)/LEN))*LEN);
 const lakeR=(x,z)=>Math.hypot(x/1.35,z-lakeZ(z))+(vn(x*.22,z*.22)-.5)*3.5;
 const ice=(x,z)=>lakeR(x,z)<LAKE_R;
+const trail=z=>9*Math.sin(z*.024+SEED.x)+3*Math.sin(z*.061+SEED.y);
 function H(x,z){const fl=flatF(z);let h=level(z);
  if(fl<1){const dr=1-Math.abs(vn(x*.17+z*.045+SEED.x,z*.085-x*.02+SEED.y)*2-1),edge=.6+.6*ss(6,22,Math.abs(x));
-  h+=(1-fl)*(.42*Math.sin(x*.11+SEED.x)*Math.sin(z*.07+SEED.y)+.1*Math.sin(x*.37+z*.19)*Math.sin(z*.27)+edge*(.34*dr*dr*dr+.09*vn(x*.55+SEED.y,z*.38+SEED.x)))}
+  h+=(1-fl)*(.42*Math.sin(x*.11+SEED.x)*Math.sin(z*.07+SEED.y)+.1*Math.sin(x*.37+z*.19)*Math.sin(z*.27)+edge*(.34*dr*dr*dr+.09*vn(x*.55+SEED.y,z*.38+SEED.x)))
+  +(1-fl)*(2.4*(vn(x*.035+SEED.y,z*.028+SEED.x)-.5)+1.1*(vn(x*.09+SEED.x,z*.05+SEED.y)-.5))}
+ h+=(1-fl)*1.5*ss(5,16,Math.abs(x-trail(z)))*ss(50,100,-z);
  const wl=Math.max(0,Math.abs(x)-40-30*fl);h+=wl*wl*.028/(1+wl/16);
- const d=-z,k=Math.floor(d/55),dd=d-k*55-30,mk=(k*55+33)%LEN;
- if(k>0&&dd>0&&dd<7.6&&mk>25&&mk<270){const kx=((k*.6180339887+.3+SEED.x*.137)%1-.5)*26,e=cl((3.5-Math.abs(x-kx))/1.2,0,1);h+=1.6*Math.pow(Math.min(dd/7,1),2)*e*(1-ss(7,7.6,dd))}
+ const d=-z,k=Math.floor(d/45),dd=d-k*45-24,mk=(k*45+27)%LEN;
+ if(k>0&&dd>0&&dd<7.6&&mk>25&&mk<270){const kx=trail(-(k*45+28)),e=cl((3.5-Math.abs(x-kx))/1.2,0,1);h+=(1+1.2*((k*.7548776662+SEED.y*.091)%1))*Math.pow(Math.min(dd/7,1),2)*e*(1-ss(7,7.6,dd))}
  return h}
 const HGLSL=`
 uniform sampler2D uN;uniform vec2 uSeed;
@@ -202,10 +206,12 @@ float levelAt(float z){float d=max(0.,-z),n=floor(d/420.),m=d-n*420.,s=.30+.035*
 float lakeR(vec2 p){float c=-(371.+max(0.,floor((-p.y-371.)/420.+.5))*420.);return length(vec2(p.x/1.35,p.y-c))+(vn(p*.22)-.5)*3.5;}
 float Hs(vec2 p){float x=p.x,z=p.y,d=max(0.,-z),m=d-floor(d/420.)*420.,fl=sst(285.,332.,m)*(1.-sst(408.,420.,m));float h=levelAt(z);
  if(fl<1.){float dr=1.-abs(vn(vec2(x*.17+z*.045,z*.085-x*.02)+uSeed)*2.-1.),edge=.6+.6*sst(6.,22.,abs(x));
-  h+=(1.-fl)*(.42*sin(x*.11+uSeed.x)*sin(z*.07+uSeed.y)+.1*sin(x*.37+z*.19)*sin(z*.27)+edge*(.34*dr*dr*dr+.09*vn(vec2(x*.55,z*.38)+uSeed.yx)));}
+  h+=(1.-fl)*(.42*sin(x*.11+uSeed.x)*sin(z*.07+uSeed.y)+.1*sin(x*.37+z*.19)*sin(z*.27)+edge*(.34*dr*dr*dr+.09*vn(vec2(x*.55,z*.38)+uSeed.yx)))
+  +(1.-fl)*(2.4*(vn(vec2(x*.035,z*.028)+uSeed.yx)-.5)+1.1*(vn(vec2(x*.09,z*.05)+uSeed)-.5));}
+ h+=(1.-fl)*1.5*sst(5.,16.,abs(x-9.*sin(z*.024+uSeed.x)-3.*sin(z*.061+uSeed.y)))*sst(50.,100.,-z);
  float w=max(0.,abs(x)-40.-30.*fl);h+=w*w*.028/(1.+w/16.);
- float e0=-z,k=floor(e0/55.),dd=e0-k*55.-30.,mk=mod(k*55.+33.,420.);
- if(k>0.&&dd>0.&&dd<7.6&&mk>25.&&mk<270.){float kx=(fract(k*.6180339887+.3+uSeed.x*.137)-.5)*26.,e=clamp((3.5-abs(x-kx))/1.2,0.,1.);h+=1.6*pow(min(dd/7.,1.),2.)*e*(1.-sst(7.,7.6,dd));}
+ float e0=-z,k=floor(e0/45.),dd=e0-k*45.-24.,mk=mod(k*45.+27.,420.);
+ if(k>0.&&dd>0.&&dd<7.6&&mk>25.&&mk<270.){float kz=-(k*45.+28.),kx=9.*sin(kz*.024+uSeed.x)+3.*sin(kz*.061+uSeed.y),e=clamp((3.5-abs(x-kx))/1.2,0.,1.);h+=(1.+1.2*fract(k*.7548776662+uSeed.y*.091))*pow(min(dd/7.,1.),2.)*e*(1.-sst(7.,7.6,dd));}
  if(fl>0.)h-=.3*(1.-sst(31.,33.2,lakeR(p)));
  return h;}
 `;
@@ -334,7 +340,7 @@ const TILES=[...tiles(coarse,384,480,8,8,'c'),...tiles(fine,360,660,4,6,'f')];
 // generous bounds: a tile is only skipped when it cannot possibly be on screen
 function boundTiles(){for(const t of TILES){const o=offs[t.key],x0=t.x0+o.x,x1=t.x1+o.x,z0=t.z0+o.y,z1=t.z1+o.y;let lo=1e9,hi=-1e9;
  for(let i=0;i<=8;i++){const h=level(z0+(z1-z0)*i/8);lo=Math.min(lo,h);hi=Math.max(hi,h)}
- const w=Math.max(0,Math.max(Math.abs(x0),Math.abs(x1))-20);lo-=3;hi+=4+w*w*.028/(1+w/16);
+ const w=Math.max(0,Math.max(Math.abs(x0),Math.abs(x1))-20);lo-=3;hi+=7+w*w*.028/(1+w/16);
  t.s.center.set((x0+x1)/2,(lo+hi)/2,(z0+z1)/2);t.s.radius=Math.hypot(x1-x0,hi-lo,z1-z0)/2+1}}
 function terrain(px,pz){const c=coarse.material,f=fine.material;
  const cx=Math.round(px/.5)*.5*0,cz=Math.round((pz-95)/.5)*.5,fx=Math.round(px/.4)*.4,fz=Math.round((pz-7)/.4)*.4;
@@ -385,17 +391,22 @@ function snowy(m,key){m.customProgramCacheKey=()=>key;m.onBeforeCompile=s=>{Obje
   totalEmissiveRadiance+=vec3(1.,.9,.85)*gS*glint(q,vWN,view,.05)*6.*(1.-smoothstep(8.,28.,distance(cameraPosition,vW)));`)};return m}
 
 // ---------- pines: hundreds of drooping boughs, each carrying its own load of snow ----------
-function pineGeo(seed){let a=seed*977+13;const r=()=>(a=(a*16807)%2147483647)/2147483647;
+function pineGeo(seed,{tiers=13,reach=1,boughs=1,leaf=1,snag=false}={}){let a=seed*977+13;const r=()=>(a=(a*16807)%2147483647)/2147483647;
  const P=[],C_=[],A=[],I=[];const vert=(p,c,k,e)=>{P.push(p[0],p[1],p[2]);C_.push(...c);A.push(k,e);return P.length/3-1};
  const sheet=(nu,nv,fn,c,k)=>{const base=P.length/3;for(let i=0;i<=nu;i++)for(let j=0;j<=nv;j++){const u=i/nu,v=j/nv*2-1;vert(fn(u,v),c,k,v)}
   for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){const q=base+i*(nv+1)+j;I.push(q,q+1,q+nv+1,q+1,q+nv+2,q+nv+1)}};
  const tube=(y0,y1,r0,r1,n,c,k)=>sheet(1,n,(u,v)=>{const an=v*Math.PI,rr=r0+(r1-r0)*u;return[Math.cos(an)*rr,y0+(y1-y0)*u,Math.sin(an)*rr]},c,k);
  tube(-.3,4.55,.17,.015,8,[.09,.055,.045],2);
- const tiers=13;for(let t=0;t<tiers;t++){const f=t/tiers,y=.62+f*4.05,R_=1.6*Math.pow(1-f,.85)+.2,n=Math.max(5,Math.round(8-f*3)),spin=r()*6.28;
-  for(let b=0;b<n;b++){const an=spin+b/n*6.283+(r()-.5)*.5,len=R_*(.78+r()*.36),droop=len*(.34+r()*.2),dx=Math.cos(an),dz=Math.sin(an),wid=len*(.27+r()*.08),y0=y+(r()-.5)*.18;
+ for(let t=0;t<(snag?0:tiers);t++){const f=t/tiers,y=.62+f*4.05,R_=(1.6*Math.pow(1-f,.85)+.2)*reach,n=Math.max(3,Math.round((8-f*3)*boughs)),spin=r()*6.28;
+  for(let b=0;b<n;b++){const an=spin+b/n*6.283+(r()-.5)*.5,len=R_*(.78+r()*.36),droop=len*(.34+r()*.2),dx=Math.cos(an),dz=Math.sin(an),wid=len*(.27+r()*.08)*leaf,y0=y+(r()-.5)*.18;
    const at=(u,v,lift)=>{const w=wid*Math.sin(Math.PI*Math.min(.08+u*.9,1))*v,rad=u*len;return[dx*rad-dz*w,y0-droop*u*u+droop*.32*u*u*u*u+lift-Math.abs(v)*.09*len*u,dz*rad+dx*w]};
    const g=.75+r()*.5;sheet(5,4,(u,v)=>at(u,v,0),[.022*g,.075*g,.07*g],0);
    const load=.07+r()*.09;sheet(5,4,(u,v)=>{const s=.12+u*.8;return at(s,v*.78,.018+load*len*.62*Math.pow(Math.sin(Math.PI*u),.7)*(1-v*v)*(.75+r()*.5))},[.72,.76,.87],1)}}
+ // bare snag: crooked leafless limbs with a strip of snow on each
+ if(snag)for(let b=0;b<11;b++){const an=b*2.4+r(),y=1+b*.3+r()*.15,len=(1.25-b*.08)*(.7+r()*.5),rise=len*(.25+r()*.5),dx=Math.cos(an),dz=Math.sin(an);
+  const at=(u,side,h)=>[dx*u*len-dz*side,y+rise*u*u+h,dz*u*len+dx*side];
+  sheet(4,6,(u,v)=>{const c=v*Math.PI,w=.065*(1-u)+.008;return at(u,Math.cos(c)*w,Math.sin(c)*w)},[.09,.055,.045],2);
+  sheet(4,2,(u,v)=>{const w=.075*(1-u)+.015;return at(u,v*w,w*(1.5-v*v*.7))},[.72,.76,.87],1)}
  sheet(4,8,(u,v)=>{const an=v*Math.PI,rr=.13*(1-u)+.004;return[Math.cos(an)*rr,4.5+u*.3,Math.sin(an)*rr]},[.72,.76,.87],1);
  // snow piled round the foot
  sheet(4,14,(u,v)=>{const an=v*Math.PI,rr=1.15*(1-u)+.12;return[Math.cos(an)*rr,-.06+.34*Math.sin(u*1.5708)*(1+.3*Math.sin(an*3+seed)),Math.sin(an)*rr]},[.8,.83,.92],3);
@@ -415,22 +426,26 @@ pineMat.customProgramCacheKey=()=>'pine';pineMat.onBeforeCompile=s=>{Object.assi
  .replace('#include <aomap_fragment>',`float inner=clamp(length(vO.xz)/(1.4*max(.12,1.-vO.y/5.)),0.,1.);float ao=kind>2.5?mix(.55,1.,smoothstep(.1,.8,length(vO.xz))):mix(.38,1.,inner);
   reflectedLight.indirectDiffuse*=ao;reflectedLight.indirectSpecular*=ao;reflectedLight.directDiffuse*=mix(.75,1.,inner);
   if(kind>.5&&kind!=2.){vec3 view=normalize(cameraPosition-vW);totalEmissiveRadiance+=ao*(vec3(.045,.07,.16)+vec3(1.,.48,.52)*pow(max(dot(-view,sunDir),0.),3.)*.2);}`)};
-const PV=4,PER=84,NT=PV*PER,BINS=8;
+const PV=4,PER=84,NT=PV*PER,TREE=[{},{},{},{},{tiers:12,reach:.55,boughs:.75,leaf:.75},{tiers:8,reach:.85,boughs:.5,leaf:.55},{snag:true}],
+ treeKind=i=>{const r=hash(i*2.31+.7);return r<.58?i%PV:r<.77?4:r<.92?5:6},BINS=8;
 // an object keeps its place in the repeating span, so grouping by it keeps each group close together
 function grouped(n,keyOf,make){const keys=[...Array(n)].map((_,i)=>keyOf(i)),count={},meshes={},at=[];for(const k of keys)count[k]=(count[k]||0)+1;
  for(const k in count){const m=make(k,count[k]);m.castShadow=m.receiveShadow=true;m.renderOrder=-1;S.add(m);meshes[k]=m;count[k]=0}
  keys.forEach((k,i)=>at[i]=[meshes[k],count[k]++]);
  return(i,matrix)=>{const[m,j]=at[i];m.setMatrixAt(j,matrix);m.instanceMatrix.needsUpdate=true;m.boundingSphere=null}}
-const TR=[],D=new T.Object3D(),SPAN=280,pineGeos=[...Array(PV)].map((_,i)=>pineGeo(i+1));
-const setPine=grouped(NT,i=>i%PV+':'+Math.floor(hash(i*5.7)*BINS),(k,n)=>new T.InstancedMesh(pineGeos[parseInt(k)],pineMat,n));
+const TR=[],D=new T.Object3D(),SPAN=280,pineGeos=TREE.map((o,i)=>pineGeo(i+1,o));
+const setPine=grouped(NT,i=>treeKind(i)+':'+Math.floor(hash(i*5.7)*BINS),(k,n)=>new T.InstancedMesh(pineGeos[parseInt(k)],pineMat,n));
 // true if something of radius r would sit on a jump, its run-up or its landing
-function onJump(x,z,r){const d=-z,k0=Math.floor(d/55);for(let k=Math.max(1,k0-1);k<=k0+1;k++){const mk=(k*55+33)%LEN,dd=d-k*55-30,kx=((k*.6180339887+.3+SEED.x*.137)%1-.5)*26;
+function onJump(x,z,r){const d=-z,k0=Math.floor(d/45);for(let k=Math.max(1,k0-1);k<=k0+1;k++){const mk=(k*45+27)%LEN,dd=d-k*45-24,kx=trail(-(k*45+28));
   if(mk>25&&mk<270&&dd>-r-4&&dd<16+r&&Math.abs(x-kx)<3.5+r)return true}return false}
-function place(i,z){const inner=rh(i*13.7+z*.37)<.03&&-z>90,s=.75+rh(i*9+z)*.8,fl=flatF(z);
+// every 70 m is one kind of terrain: mixed, tight forest, open bowl, glade or rock garden
+const ZONES=[{near:22,wide:56,inner:.03,size:1},{near:13,wide:30,inner:.07,size:1.15},{near:36,wide:48,inner:.005,size:.85},{near:18,wide:44,inner:.15,size:.9},{near:30,wide:50,inner:.012,size:.9,rocky:true}];
+const zone=z=>{const n=Math.floor(-z/70);return ZONES[n<2?0:Math.floor(rh(n*31.7+5.3)*ZONES.length)]};
+function place(i,z){const Z=zone(z),inner=rh(i*13.7+z*.37)<Z.inner&&-z>90,s=(.7+rh(i*9+z)*.85)*Z.size,fl=flatF(z);
  // try a few spots and keep the one with the most room around it
- let x=rh(i*3.1+z)<.5?-30:30,room=-1;for(let n=0;n<8&&room<11;n++){const side=rh(i*3.1+z+n*7.9)<.5?-1:1;let c=side*(inner?8+rh(z+i+n)*22:22+Math.pow(rh(z*1.3+i+n*3.7),1.2)*56);
+ let x=rh(i*3.1+z)<.5?-30:30,room=-1;for(let n=0;n<8&&room<Z.near*.5;n++){const side=rh(i*3.1+z+n*7.9)<.5?-1:1;let c=side*(inner?8+rh(z+i+n)*22:Z.near+Math.pow(rh(z*1.3+i+n*3.7),1.2)*Z.wide);
   if(fl>.02&&Math.abs(c)<30+28*fl)c=side*(30+28*fl+rh(i+n)*14);
-  if(onJump(c,z,3*s))continue;
+  if(onJump(c,z,3*s)||Math.abs(c-trail(z))<6)continue;
   let near=99;TR.forEach((t,j)=>{if(j!==i&&Math.abs(t.z-z)<near)near=Math.min(near,Math.hypot(t.x-c,t.z-z))});if(near>room){room=near;x=c}}
  TR[i]={x,z,s};const y=H(x,z)-.06;D.position.set(x,y,z);D.rotation.set(0,rh(i*7.7+z)*6.28,0);D.scale.set(s,s*(.9+rh(i+z*2)*.35),s);D.updateMatrix();
  setPine(i,D.matrix);aoSet(i,x,z,2.4*s)}
@@ -438,8 +453,16 @@ const initTrees=()=>{for(let i=0;i<NT;i++)place(i,22-(Math.floor(hash(i*5.7)*BIN
 // ---------- snow-capped granite ----------
 const rg3=new T.IcosahedronGeometry(1,5),rp=rg3.attributes.position,p3=V();for(let i=0;i<rp.count;i++){p3.fromBufferAttribute(rp,i);p3.multiplyScalar(1+.3*Math.sin(p3.x*5+p3.y*3)*Math.sin(p3.z*4-p3.y*6)+.16*Math.sin(p3.x*13+p3.z*11+p3.y*9)+.05*Math.sin(p3.x*31+p3.y*23)*Math.sin(p3.z*29));rp.setXYZ(i,p3.x,p3.y*1.15,p3.z)}
 rg3.computeVertexNormals();{const n=rg3.attributes.normal,sum=new Map(),key=i=>[rp.getX(i),rp.getY(i),rp.getZ(i)].map(v=>v.toFixed(4)).join();for(let i=0;i<rp.count;i++){const k=key(i),s=sum.get(k)||V();sum.set(k,s.add(p3.fromBufferAttribute(n,i)))}for(let i=0;i<rp.count;i++){const s=sum.get(key(i)).clone().normalize();p3.fromBufferAttribute(n,i).lerp(s,.7).normalize();n.setXYZ(i,p3.x,p3.y,p3.z)}}
-const NR=70,rockMat=snowy(new T.MeshStandardMaterial({color:0x2c2a3d,roughness:.9,flatShading:false}),'rock'),RK=[],RP=[],setRock=grouped(NR,i=>Math.floor(hash(i*8.3)*BINS),(k,n)=>new T.InstancedMesh(rg3,rockMat,n));
-function rock(i,z){const sd=i%2?1:-1,big=i%5===0,fl=flatF(z),x=sd*((big?46:40)+30*fl+rh(i+z)*18),inRun=!big&&i%3===1&&fl<.02&&-z>90,rx0=inRun?sd*(4+rh(i*5+z)*30):x,k=big?3+rh(i*3+z)*4:inRun?.65+rh(i*7+z)*.6:.5+rh(i*7+z)*1.3,rx=onJump(rx0,z,k+1)?sd*(24+rh(i*11+z)*10):rx0;RK[i]=z;RP[i]={x:rx,z,k,top:H(rx,z)+k*.7};D.rotation.set(rh(i+z*2)*.5,rh(z-i)*6,0);D.position.set(rx,H(rx,z)-k*.25,z);D.scale.setScalar(k);D.updateMatrix();setRock(i,D.matrix);D.rotation.set(0,0,0);aoSet(NT+i,rx,z,k*1.8)}
+// variants: rounded boulder, flat slab, tall spire, faceted block, huddle of stones
+const reshape=(g,x,y,z,px=0,py=0,pz=0,ry=0)=>g.clone().scale(x,y,z).rotateY(ry).translate(px,py,pz);
+const merge=list=>{const g=new T.BufferGeometry();for(const n of['position','normal'])g.setAttribute(n,new T.Float32BufferAttribute(list.flatMap(l=>Array.from(l.attributes[n].array)),3));return g};
+const block=new T.IcosahedronGeometry(1,1),bk_=block.attributes.position;for(let i=0;i<bk_.count;i++){p3.fromBufferAttribute(bk_,i);p3.multiplyScalar(1+.28*Math.sin(p3.x*7+p3.y*4)*Math.sin(p3.z*6-p3.y*3));bk_.setXYZ(i,p3.x,p3.y,p3.z)}block.computeVertexNormals();
+// r: footprint and top: height above the snow, both per unit of size
+const ROCKS=[{g:rg3,r:.95,top:.7},{g:reshape(rg3,1.3,.55,1),r:1.15,top:.42},{g:merge([reshape(block,.62,1.7,.6),reshape(block,.42,.9,.45,.5,-.1,.2,1.3)]),r:.75,top:1.35},
+ {g:reshape(block,1,.95,.9),r:.95,top:.65},{g:merge([reshape(rg3,.72,.72,.72,-.25,0,0),reshape(rg3,.52,.5,.52,.6,-.1,.25,2),reshape(rg3,.34,.34,.34,.15,-.1,-.7,4)]),r:1,top:.55}],
+ rockKind=i=>[0,0,1,2,3,4][Math.floor(hash(i*4.9+.3)*6)];
+const NR=70,rockMat=snowy(new T.MeshStandardMaterial({color:0x2c2a3d,roughness:.9,flatShading:false}),'rock'),RK=[],RP=[],setRock=grouped(NR,i=>rockKind(i)+':'+Math.floor(hash(i*8.3)*BINS),(k,n)=>new T.InstancedMesh(ROCKS[parseInt(k)].g,rockMat,n));
+function rock(i,z){const sd=i%2?1:-1,big=i%5===0,fl=flatF(z),x=sd*((big?46:40)+30*fl+rh(i+z)*18),Z=zone(z),inRun=!big&&(Z.rocky?i%3!==0:i%3===1&&rh(i*2.9+z)<.8)&&fl<.02&&-z>90,rx0=inRun?sd*(4+rh(i*5+z)*30):x,k=big?3+rh(i*3+z)*(Z.rocky?6:4):inRun?.65+rh(i*7+z)*.6:.5+rh(i*7+z)*1.3,rx1=inRun&&Math.abs(rx0-trail(z))<k+5?trail(z)+sd*(k+6+rh(i*13+z)*8):rx0,rx=onJump(rx1,z,k+1)?trail(z)+sd*(14+rh(i*11+z)*10):rx1;RK[i]=z;const kind=ROCKS[rockKind(i)];RP[i]={x:rx,z,k,r:k*kind.r,top:H(rx,z)+k*kind.top};D.rotation.set(rh(i+z*2)*.5,rh(z-i)*6,0);D.position.set(rx,H(rx,z)-k*.25,z);D.scale.setScalar(k);D.updateMatrix();setRock(i,D.matrix);D.rotation.set(0,0,0);aoSet(NT+i,rx,z,k*1.8)}
 const initRocks=()=>{for(let i=0;i<NR;i++)rock(i,15-(Math.floor(hash(i*8.3)*BINS)+Math.random())/BINS*SPAN)};
 
 // ---------- distant range ----------
@@ -684,11 +707,24 @@ let st,cur,camP=V(),msgT=0,score=0,prev={},edgeSign=0,fresh=2;const K={},$=id=>d
 function say(name,pts,sub){const el=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text}),a=el('div',name),b=el('div','');
  if(pts)b.append(el('b','+'+pts.toLocaleString()));if(sub)b.append(el('span',sub));$('msg').replaceChildren(a,...(pts||sub?[b]:[]));msgT=2.2}
 const START=-42;
-function reset(){rag=null;st={x:0,z:START,y:H(0,START),t:0,vx:0,vz:-2.5,vy:0,h:0,air:false,spin:0,flip:0,grab:0,crash:0,land:0,charge:0,steer:0,safe:0,airT:0,lockA:false,lockW:false,lockS:false,rollDir:0};prev={...st};cur=[...P.Ride];score=0;edgeSign=0;fresh=2;camP.set(5,st.y+3,START+6);clearTrack();mist.clear();chunks.clear();sift.clear()}
-let ac,nz;function audio(){if(ac)return;ac=new AudioContext();const b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;nz=[['lowpass',500],['bandpass',2600]].map(([ty,f])=>{const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;s.loop=true;fl.type=ty;fl.frequency.value=f;g.gain.value=0;s.connect(fl).connect(g).connect(ac.destination);s.start();return g.gain});
+function reset(){jumpT=0;rag=null;st={x:0,z:START,y:H(0,START),t:0,vx:0,vz:-2.5,vy:0,h:0,air:false,spin:0,flip:0,grab:0,crash:0,land:0,jumped:0,steer:0,safe:0,airT:0,lockA:false,lockW:false,lockS:false,rollDir:0};prev={...st};cur=[...P.Ride];score=0;edgeSign=0;fresh=2;camP.set(5,st.y+3,START+6);clearTrack();mist.clear();chunks.clear();sift.clear()}
+let ac,nz,mus,musicOn=true;
+// soft generated loop: warm pads, a low root and sparse bell notes with an echo
+function music(){mus=ac.createGain();mus.gain.value=musicOn?.5:0;mus.connect(ac.destination);
+ const hz=n=>440*2**((n-69)/12),echo=ac.createDelay(1),fb=ac.createGain(),soft=ac.createBiquadFilter();echo.delayTime.value=.45;fb.gain.value=.35;soft.frequency.value=1800;echo.connect(soft).connect(fb).connect(echo);soft.connect(mus);
+ const note=(n,at,len,vol,type,rise,out,detune=0)=>{const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=hz(n);o.detune.value=detune;g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(vol,at+rise);g.gain.setTargetAtTime(0,at+Math.max(rise,len*.6),len*.18);o.connect(g);for(const d of out)g.connect(d);o.start(at);o.stop(at+len*1.6)};
+ const chords=[[48,55,59,64],[45,52,55,60],[41,48,52,57],[43,50,52,59]],bells=[72,74,76,79,81,84],BAR=4.8;let next=ac.currentTime+.2,bar=0;
+ const plan=()=>{if(next<ac.currentTime)next=ac.currentTime+.1;while(next<ac.currentTime+1.5){const c=chords[bar++%4];
+  for(const n of c)for(const d of[-6,6])note(n,next,BAR*1.05,.014,'triangle',1.6,[mus],d);
+  note(c[0]-12,next,BAR,.05,'sine',.4,[mus]);
+  for(let i=0;i<8;i++)if(Math.random()<.22)note(bells[Math.random()*bells.length|0],next+i*BAR/8,1.6,.028,'sine',.02,[mus,echo]);
+  next+=BAR}};plan();setInterval(plan,300)}
+function setMusic(on){musicOn=on;if(mus)mus.gain.setTargetAtTime(on?.5:0,ac.currentTime,.2);$('mus').textContent='Music: '+(on?'on':'off');try{localStorage.setItem('snowMusic',on?1:0)}catch(e){}}
+function audio(){if(ac){if(ac.state==='suspended')ac.resume();return}ac=new AudioContext();music();const b=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;nz=[['lowpass',500],['bandpass',2600]].map(([ty,f])=>{const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=b;s.loop=true;fl.type=ty;fl.frequency.value=f;g.gain.value=0;s.connect(fl).connect(g).connect(ac.destination);s.start();return g.gain});
  const tick=ac.createBuffer(1,ac.sampleRate*3,ac.sampleRate),td=tick.getChannelData(0);for(let n=0;n<70;n++){const at=Math.random()*(td.length-900)|0,a=.3+Math.random()*.7;for(let i=0;i<900;i++)td[at+i]+=(Math.random()*2-1)*a*Math.exp(-i/90)}
  for(const[buf,ty,f,q_]of[[b,'lowpass',1300,.5],[b,'bandpass',650,.8],[tick,'bandpass',1100,.7]]){const s=ac.createBufferSource(),fl=ac.createBiquadFilter(),g=ac.createGain();s.buffer=buf;s.loop=true;fl.type=ty;fl.frequency.value=f;fl.Q.value=q_;g.gain.value=0;s.connect(fl).connect(g).connect(ac.destination);s.start();nz.push(g.gain)}}
-const KB={},TC={},PD={},press=k=>K[k]=KB[k]||TC[k]||PD[k]?1:0;
+const JUMP=6;let jumpT=0;
+const KB={},TC={},PD={},press=k=>{const v=KB[k]||TC[k]||PD[k]?1:0;if(k==='Space'&&v&&!K[k])jumpT=.12;K[k]=v};
 onblur=()=>{for(const o of[KB,TC,K])for(const k in o)o[k]=0;for(const b of document.querySelectorAll('#touch button'))b.classList.remove('on')};
 function size(){R.setSize(innerWidth,innerHeight);C.aspect=innerWidth/innerHeight;C.updateProjectionMatrix();sizePost()}
 const up=V(0,1,0),clock=new T.Clock();
@@ -706,8 +742,7 @@ o.t+=dt;const ease0=Math.min(1,.55+o.t*.15);
 if(!o.air){o.vx-=9.8*ease0*hx*dt/(1+hx*hx);o.vz-=9.8*ease0*hz*dt/(1+hz*hz);if(!o.crash){o.h+=o.steer*dt*(1.9-Math.min(v,25)*.025);
 const fl=flatF(o.z),wide=38+30*fl;let dX=Math.sin(o.h),dZ=-Math.cos(o.h),f=o.vx*dX+o.vz*dZ,sx=o.vx-f*dX,sz=o.vz-f*dZ,s=Math.hypot(sx,sz),slick=ice(o.x,o.z),keep=Math.exp(-dt*(slick?.9:Math.abs(o.x)>wide?3:6)),lost=s*(1-keep);
 f=(Math.sign(f)||1)*Math.sqrt(f*f+lost*lost*.6+2*lost*s*.25);f*=Math.exp(-dt*((slick?.001:Math.abs(o.x)>wide?.22:.015)+bk*1.2));f/=1+Math.abs(f)*(slick?.0009:fw?.0015:.0034)*dt;if(fw&&!bk&&f>0&&f<35)f+=.6*ease0*dt;
-const m=cyc(o.z);if((m>270||(m<35&&-o.z>LEN))&&!bk&&Math.abs(f)<12.5)f+=(Math.sign(f)||1)*4.5*dt;o.vx=f*dX+sx*keep;o.vz=f*dZ+sz*keep;
-if(K.Space)o.charge=Math.min(o.charge+dt*2,1)}}
+const m=cyc(o.z);if((m>270||(m<35&&-o.z>LEN))&&!bk&&Math.abs(f)<12.5)f+=(Math.sign(f)||1)*4.5*dt;o.vx=f*dX+sx*keep;o.vz=f*dZ+sz*keep;}}
 else{o.vy-=7.4*dt;o.airT+=dt;
  // keys already held when the snow drops away do nothing until pressed again, so tucking off a kicker never flips you by accident
  if(!lr)o.lockA=false;if(!fw)o.lockW=false;if(!bk)o.lockS=false;
@@ -717,24 +752,26 @@ else{o.vy-=7.4*dt;o.airT+=dt;
 const gk=K.KeyG?'indy':K.KeyF?'method':K.KeyH?'nose':'';if(gk){o.grab+=dt;o.gn[gk]=(o.gn[gk]||0)+dt}}
 {const sp=Math.hypot(o.vx,o.vz);if(sp>TOP){o.vx*=TOP/sp;o.vz*=TOP/sp}}
 o.x+=o.vx*dt;o.z+=o.vz*dt;const gy=H(o.x,o.z);
-if(!o.air){const vy=(gy-o.y)/dt,pop=!K.Space&&o.charge>0;if(!o.crash&&(pop||o.y+(o.vy-9.8*dt)*dt>gy+.03)){o.air=true;o.vy=(pop?o.vy+4.6+2.4*o.charge:o.vy);o.lockA=!pop&&!!lr;o.lockW=!!fw;o.lockS=!!bk;o.rollDir=0;o.airT=0;o.y+=o.vy*dt;o.charge=0;o.spin=o.flip=o.grab=o.fv=o.nm=0;o.gn={}}else{o.y=gy;o.vy=vy}}
-else{o.y+=o.vy*dt;if(o.y<=gy){o.y=gy;o.air=false;o.land=.35;const va=Math.atan2(o.vx,-o.vz),off=Math.abs(Math.atan(Math.tan(o.h-va))),fl=Math.abs(Math.atan2(Math.sin(o.flip),Math.cos(o.flip)));
+if(!o.air){const vy=(gy-o.y)/dt,pop=jumpT>0;o.jumped=0;if(!o.crash&&(pop||o.y+(o.vy-9.8*dt)*dt>gy+.03)){o.air=true;o.vy=(pop?o.vy+JUMP:o.vy);if(pop){o.jumped=1;jumpT=0};o.lockA=!pop&&!!lr;o.lockW=!!fw;o.lockS=!!bk;o.rollDir=0;o.airT=0;o.y+=o.vy*dt;o.spin=o.flip=o.grab=o.fv=o.nm=0;o.gn={}}else{o.y=gy;o.vy=vy}}
+else{if(jumpT>0&&!o.jumped&&o.airT<.1){o.vy+=JUMP;o.jumped=1;jumpT=0}o.y+=o.vy*dt;if(o.y<=gy){o.y=gy;o.air=false;o.land=.35;const va=Math.atan2(o.vx,-o.vz),off=Math.abs(Math.atan(Math.tan(o.h-va))),fl=Math.abs(Math.atan2(Math.sin(o.flip),Math.cos(o.flip)));
 powder(o,150,4.5,0,0);thump();if((off>1.12||fl>.9)&&!o.safe){o.crash=2.8;o.safe=2.6;say('Wipeout!')}else{const sp=Math.round(Math.abs(o.spin)/Math.PI)*180,fp=Math.round(Math.abs(o.flip)/6.283),gs=Object.keys(o.gn||{}).filter(k=>o.gn[k]>.1),combo=[sp,fp,gs.length].filter(Boolean).length,n=sp+fp*500+Math.round(o.grab*500)+Math.max(0,gs.length-1)*200;const trick=n>60?Math.round(n*(off<.25?1.5:1)*(combo>1?combo*.75:1)*(1+.5*(o.nm||0))*(1+Math.min(.6,Math.max(0,o.airT-.7)*.35))):0,hang=o.airT>.3?Math.round(o.airT*10+Math.max(0,o.airT-1)*6)*10:0;if(trick+hang){score+=trick+hang;say(trick&&[sp||'',fp>1?fp+'× flip':fp?'flip':'',...gs].filter(Boolean).join(' + ')||'air',trick+hang,[o.airT.toFixed(1)+'s air',trick&&off<.25?'clean':'',trick&&o.nm?'near miss ×'+o.nm:''].filter(Boolean).join(' · '))}}o.h+=Math.atan(Math.tan(va-o.h));o.flip=Math.atan2(Math.sin(o.flip),Math.cos(o.flip));prev.flip=o.flip;o.vy=(H(o.x+o.vx*.02,o.z+o.vz*.02)-gy)/.02}}
 for(const t of TR)if(!o.crash&&!o.safe&&Math.hypot(t.x-o.x,t.z-o.z)<.3*t.s&&o.y-H(t.x,t.z)<1.5){if(Math.hypot(o.vx,o.vz)<CRASH){bump(o,t.x,t.z,.3*t.s,dt);continue}o.crash=2.2;o.safe=2.6;o.vx=(o.x<t.x?-3:3);o.vz=-1;say('Wipeout!')}
-for(const q of RP)if(!o.crash&&!o.safe&&Math.hypot(q.x-o.x,q.z-o.z)<q.k*.95+.15&&o.y<q.top){if(Math.hypot(o.vx,o.vz)<CRASH){bump(o,q.x,q.z,q.k*.95+.15,dt);continue}o.crash=2.2;o.safe=2.6;o.vx=(o.x<q.x?-4:4);o.vz=-1;o.vy=Math.min(o.vy,0);powder(o,120,4,0,0);thump();say('Wipeout!')}
+for(const q of RP)if(!o.crash&&!o.safe&&Math.hypot(q.x-o.x,q.z-o.z)<q.r+.15&&o.y<q.top){if(Math.hypot(o.vx,o.vz)<CRASH){bump(o,q.x,q.z,q.r+.15,dt);continue}o.crash=2.2;o.safe=2.6;o.vx=(o.x<q.x?-4:4);o.vz=-1;o.vy=Math.min(o.vy,0);powder(o,120,4,0,0);thump();say('Wipeout!')}
 {const pz=o.z-o.vz*dt,passed=q=>o.z<=q.z&&pz>q.z,miss=()=>{if(o.air)o.nm=(o.nm||0)+1;score+=150;say('near miss',150)};
 if(!o.crash&&!o.safe&&Math.hypot(o.vx,o.vz)>8){for(const t of TR)if(passed(t)){const d=Math.abs(t.x-o.x)-.28*t.s;if(d>0&&d<1.1&&o.y-H(t.x,t.z)<3)miss()}
-for(const q of RP)if(passed(q)){const d=Math.abs(q.x-o.x)-q.k*.95-.15;if(d<1.1&&(d>0?o.y<q.top+1.5:o.y>=q.top&&o.y<q.top+1.5))miss()}}}
-o.land=Math.max(0,o.land-dt);o.safe=Math.max(0,o.safe-dt);if(!o.air)o.flip*=Math.exp(-dt*14)}
+for(const q of RP)if(passed(q)){const d=Math.abs(q.x-o.x)-q.r-.15;if(d<1.1&&(d>0?o.y<q.top+1.5:o.y>=q.top&&o.y<q.top+1.5))miss()}}}
+o.land=Math.max(0,o.land-dt);o.safe=Math.max(0,o.safe-dt);if(!o.air)o.flip*=Math.exp(-dt*14);jumpT=Math.max(0,jumpT-dt)}
 let mph=0,acc=0,head=0,mode='menu',intro=0,best=0,bestSc=0,crk=0,camY=null;try{best=+localStorage.getItem('snowBest')||localStorage.getItem('emberBest')||0;bestSc=+localStorage.getItem('snowBestScore')||0}catch(e){}
 const show=()=>{$('menu').classList.toggle('off',mode!=='menu');$('game').hidden=mode==='menu';$('paused').hidden=mode!=='pause'};
 function newWorld(){SEED.x=Math.random()*200;SEED.y=Math.random()*200;RS=Math.random()*1000;initTrees();initRocks();placeBeasts();reset()}
-function start(){if(mode!=='menu')return;audio();mode='ride';intro=0;acc=0;show()}
-function pause(){if(mode==='ride')mode='pause';else if(mode==='pause')mode='ride';show()}
+function start(){if(mode!=='menu')return;audio();jumpT=0;mode='ride';intro=0;acc=0;show()}
+function pause(){jumpT=0;if(mode==='ride')mode='pause';else if(mode==='pause')mode='ride';show()}
 function home(){$('flash').style.opacity=0;$('msg').textContent='';mode='menu';newWorld();camY=null;show()}
-onkeydown=e=>{if(mode==='menu'&&!e.repeat&&(e.code==='KeyW'||e.code==='ArrowUp'||e.code==='Enter'))start();if(e.code==='Escape'||e.code==='KeyP')pause();KB[e.code]=1;press(e.code);audio();if(e.code==='KeyR'){newWorld();if(mode!=='menu'){mode='ride';intro=1;show()}}if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()};onkeyup=e=>{KB[e.code]=0;press(e.code)};
+onkeydown=e=>{if(mode==='menu'&&!e.repeat&&(e.code==='KeyW'||e.code==='ArrowUp'||e.code==='Enter'))start();if(e.code==='Escape'||e.code==='KeyP')pause();if(e.code==='KeyM'&&!e.repeat)setMusic(!musicOn);KB[e.code]=1;press(e.code);audio();if(e.code==='KeyR'){newWorld();if(mode!=='menu'){mode='ride';intro=1;show()}}if(e.code.startsWith('Arrow')||e.code==='Space')e.preventDefault()};onkeyup=e=>{KB[e.code]=0;press(e.code)};
 function setNight(on){fin.uniforms.night.value=on?1:0;$('night').textContent='Night time: '+(on?'on':'off');try{localStorage.setItem('snowNight',on?1:0)}catch(e){}}
 try{setNight(localStorage.getItem('snowNight')==='1')}catch(e){}
+try{setMusic(localStorage.getItem('snowMusic')!=='0')}catch(e){}
+$('mus').onclick=e=>{e.target.blur();audio();setMusic(!musicOn)};
 $('night').onclick=e=>{e.target.blur();setNight(!fin.uniforms.night.value)};
 // ---------- touch: a finger can slide from one button to the next ----------
 const fingers=new Map(),tbs=[...document.querySelectorAll('#touch button')];
@@ -748,7 +785,7 @@ function hints(d){if(d===device)return;device=d;document.body.classList.toggle('
  $('go').textContent=d==='touch'?'Tap to drop in':d==='pad'?'Press A to drop in':'Press W to drop in';
  $('keys').innerHTML=d==='touch'?'◀ ▶ steer · tuck · brake · jump<br>In the air: ◀ ▶ spin · tuck or brake to flip · indy, method, nose grabs'
   :d==='pad'?'Left stick steer · up or RT tuck · down or LT brake · A jump · Start pause · Back restart<br>In the air: stick spin and flip · X B Y grabs · Y on this screen for night'
-  :'A D steer · W tuck · S brake · Space jump · R restart · P pause<br>In the air: A D spin · W S hold to flip · G F H grabs'}
+  :'A D steer · W tuck · S brake · Space jump · R restart · P pause · M music<br>In the air: A D spin · W S hold to flip · G F H grabs'}
 if(matchMedia('(pointer:coarse)').matches)hints('touch');
 addEventListener('pointerdown',e=>{if(e.pointerType==='touch')hints('touch');if(ac&&ac.state==='suspended')ac.resume()},true);
 addEventListener('keydown',()=>hints('keys'));
@@ -789,7 +826,7 @@ function ragStep(dt){const{P,prevP,L}=rag;
   P.forEach((p,i)=>{const g=H(p.x,p.z)+(i===13||i===16?.17:.09);if(p.y<g){p.y=g;prevP[i].x+=(p.x-prevP[i].x)*.012;prevP[i].z+=(p.z-prevP[i].z)*.012;prevP[i].y=g}})}
  const solid=(x,z,r,top)=>P.forEach(p=>{const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz);if(d<r&&d>1e-4&&p.y<top){p.x=x+dx/d*r;p.z=z+dz/d*r}});
  for(const t of TR)if(Math.abs(t.z-P[0].z)<4)solid(t.x,t.z,.28*t.s,H(t.x,t.z)+3);
- for(const k of RP)if(Math.abs(k.z-P[0].z)<8)solid(k.x,k.z,k.k*.9,k.top);}
+ for(const k of RP)if(Math.abs(k.z-P[0].z)<8)solid(k.x,k.z,k.r*.95,k.top);}
 function ragPose(al){const{P0,Q0}=rag,P=rag.P.map((p,i)=>rag.prevP[i].clone().lerp(p,al)),D=[];
  G.position.set(0,0,0);G.quaternion.identity();G.updateMatrixWorld(true);rider.position.set(0,0,0);rider.quaternion.identity();rider.updateMatrixWorld(true);
  bones[0].position.copy(P[0]);D[0]=frameQ(P,0,2,11,14).multiply(rag.f0.clone().invert());D[2]=frameQ(P,2,3,5,8).multiply(rag.c0.clone().invert());D[1]=D[0].clone().slerp(D[2],.5);
@@ -807,11 +844,11 @@ onresize=size;size();newWorld();show();
 function frame(){pad();const dt=Math.min(clock.getDelta(),.1);if(mode==='pause'){if(nz)for(const n of nz)fade(n,0);render(0);return}const t=U.t.value+=dt;
  if(mode==='ride'){for(acc+=dt;acc>=1/120;acc-=1/120){prev.x=st.x;prev.y=st.y;prev.z=st.z;prev.h=st.h;prev.flip=st.flip;step(1/120)}
   $('flash').style.opacity=st.crash>0?.45:0}
- if(mode==='ride')intro=Math.min(1,intro+dt/1.1);
+ if(mode==='ride')intro=Math.min(1,intro+dt/2.4);
  // draw between physics steps so motion stays even at any frame rate
  const al=mode==='ride'?acc*120:1,o={...st};if(mode==='ride')for(const k of['x','y','z','h','flip'])o[k]=prev[k]+(st[k]-prev[k])*al;
  const m=mode==='menu'?0:intro,v=Math.hypot(o.vx,o.vz),riding=mode==='ride';U.w.value=riding?Math.min(v/22,1):.12;
- const name=mode==='menu'?'Idle':m<.6&&!o.air&&!o.crash?'Ride':o.crash?'Fall':o.air?(K.KeyG?'Grab':K.KeyF?'method':K.KeyH?'nose':'Air'):o.land||K.Space?'Land':(K.ArrowUp||K.KeyW)?'Tuck':o.steer>.25?'Toe':o.steer<-.25?'Heel':'Ride';
+ const name=mode==='menu'?'Idle':m<.3&&!o.air&&!o.crash?'Ride':o.crash?'Fall':o.air?(K.KeyG?'Grab':K.KeyF?'method':K.KeyH?'nose':'Air'):o.land?'Land':(K.ArrowUp||K.KeyW)?'Tuck':o.steer>.25?'Toe':o.steer<-.25?'Heel':'Ride';
  const k=1-Math.exp(-dt*(m<1?5:9));cur=cur.map((x,i)=>x+(P[name][i]-x)*k);const a=[...cur];a[1]+=Math.sin(t*(riding?11:1.8))*.006;a[15]=riding&&!o.air&&!o.crash?o.steer*.55*Math.min(1,v/9):0;
  if(rag)ragPose(cl(acc*120,0,1));else{G.position.set(0,0,0);G.quaternion.identity();G.updateMatrixWorld(true);apply(a);
  const flat=1;if(flat<1){board.position.lerp(V(.54,.79,.04),1-flat);board.position.y+=Math.sin(flat*Math.PI)*.3;board.quaternion.slerp(qf.setFromEuler(new T.Euler(Math.PI/2,0,Math.PI/2,'ZYX')).premultiply(new T.Quaternion().setFromAxisAngle(Y,Math.PI)),1-flat)}
@@ -840,7 +877,7 @@ function frame(){pad();const dt=Math.min(clock.getDelta(),.1);if(mode==='pause')
  mist.update(dt);chunks.update(dt);sift.update(dt);
  // camera
  const va=v>2?Math.atan2(o.vx,-o.vz):0;head+=Math.atan2(Math.sin(va-head),Math.cos(va-head))*(1-Math.exp(-dt*3));
- const e=sm(m),th=-head*e,fast=ss(18,35,v),d=T.MathUtils.lerp(6.2,4.9+v*.045+fast*1.3+(o.air?1.2:0),e),want=V(o.x+Math.sin(th)*d,o.y+T.MathUtils.lerp(4.1,1.9+fast*.4,e),o.z+Math.cos(th)*d);
+ const e=m*m*m*(m*(m*6-15)+10),th=-head*e,fast=ss(18,35,v),d=T.MathUtils.lerp(6.2,4.9+v*.045+fast*1.3+(o.air?1.2:0),e),want=V(o.x+Math.sin(th)*d,o.y+T.MathUtils.lerp(4.1,2.8+fast*.35,e),o.z+Math.cos(th)*d);
  camP.lerp(want,riding&&!fresh?1-Math.exp(-dt*(9+Math.max(0,v-28)*.3)):1);camP.y=Math.max(camP.y,H(camP.x,camP.z)+1);
  C.position.copy(camP);const drop=cl(H(o.x,o.z-6)-o.y,-3,1.5)*.4,ly=o.y+T.MathUtils.lerp(-.9,1.05,e)+drop*e;camY=camY===null||fresh?ly:camY+(ly-camY)*(1-Math.exp(-dt*7));
  C.lookAt(o.x+Math.sin(head)*4*e,camY,o.z-T.MathUtils.lerp(7,4,e));mph+=((riding?v*3.6:0)-mph)*(1-Math.exp(-dt*5));
@@ -859,7 +896,7 @@ function frame(){pad();const dt=Math.min(clock.getDelta(),.1);if(mode==='pause')
  if((msgT-=dt)<0)$('msg').textContent='';const dist=Math.max(0,Math.round(-o.z+START));
  if(dist>best||score>bestSc){best=Math.max(best,dist);bestSc=Math.max(bestSc,score);if((crk+=dt)>1){crk=0;try{localStorage.setItem('snowBest',best);localStorage.setItem('snowBestScore',bestSc)}catch(e){}}}
  hud('kmh',String(Math.round(mph)));hud('dist',String(dist.toLocaleString()+' m'));hud('sc',String(score.toLocaleString()));hud('bs',String('best '+best.toLocaleString()+' m · '+bestSc.toLocaleString()));
- hud('trick',String(o.crash?'BAIL':o.air?(K.KeyG?'INDY':K.KeyF?'METHOD':K.KeyH?'NOSE GRAB':'AIR'):(K.KeyS||K.ArrowDown)?'BRAKE':K.Space?'OLLIE':(K.ArrowUp||K.KeyW)?'TUCK':Math.abs(o.steer)>.25?(o.steer>0?'TOE CARVE':'HEEL CARVE'):onIce?'ICE':'CRUISE'));
+ hud('trick',String(o.crash?'BAIL':o.air?(K.KeyG?'INDY':K.KeyF?'METHOD':K.KeyH?'NOSE GRAB':'AIR'):(K.KeyS||K.ArrowDown)?'BRAKE':(K.ArrowUp||K.KeyW)?'TUCK':Math.abs(o.steer)>.25?(o.steer>0?'TOE CARVE':'HEEL CARVE'):onIce?'ICE':'CRUISE'));
  aoRender(o.z);R.shadowMap.needsUpdate=true;reflect(o.z);
  render(riding?cl((1/60)/Math.max(dt,1/144),.3,1.3)*(.15+Math.min(v/28,1)*.55):0);if(fresh)fresh--}
 R.setAnimationLoop(frame);
